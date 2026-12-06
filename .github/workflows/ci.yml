@@ -20,6 +20,26 @@ jobs:
       - name: Short fuzzing of the WXF decoder
         if: matrix.os == 'ubuntu-latest'
         run: go test ./wxf -run=xxx -fuzz=FuzzDeserialize -fuzztime=30s -fuzzminimizetime=0
-      - name: Build the demo for all platforms
-        if: matrix.os == 'ubuntu-latest'
-        run: go run ./tools/builddemo
+
+  # Builds the demo for every platform and publishes the paclet folder as a
+  # downloadable artifact of this run (GitHub > Actions > run > Artifacts):
+  # unzip it and run build_and_test.wl in Mathematica to make and test the .paclet.
+  paclet-folder:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - run: go run ./tools/builddemo
+      - name: Assemble the paclet folder
+        run: |
+          mkdir -p dist
+          cp -r paclet/GoLink dist/
+          cp tools/build_and_test.wl tests/wl/golink_tests.wl dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GoLink-paclet-folder
+          path: dist/
+          retention-days: 30

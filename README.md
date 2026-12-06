@@ -39,15 +39,15 @@ GoLink provides:
 - **Pure Go, no dependencies**: no cgo, no Wolfram libraries, one static
   executable per platform.
 
-Status: version 0.3.0, tested with Mathematica 12.1.1 on Windows 64-bit.
+Status: version 0.3.1, tested with Mathematica 12.1.1 on Windows 64-bit.
 Other versions and platforms are expected to work but have not been tested yet.
 
 ## Install
 
-1. Download `GoLink-0.3.0.paclet` from the
+1. Download `GoLink-0.3.1.paclet` from the
    [releases page](https://github.com/GianlucaProia/golink/releases) and install it once:
    ```wolfram
-   PacletInstall["path/to/GoLink-0.3.0.paclet"]
+   PacletInstall["path/to/GoLink-0.3.1.paclet"]
    ```
 2. Load it and try the bundled demo program:
    ```wolfram
@@ -220,7 +220,7 @@ concurrency and live data straightforward.
 | `cmd/golink-demo/` | the demo program |
 | `paclet/GoLink/` | the Wolfram Language paclet |
 | `tests/wl/` | Wolfram Language test suite |
-| `tools/build_and_test.wl` | makes the `.paclet`, installs it and runs the tests |
+| `tools/build_and_test.wl` | makes the `.paclet`, installs it and runs the tests (from the repository or from the CI artifact) |
 | `tools/builddemo/` | cross-compiles the demo for all platforms |
 | `tools/setmodule/` | changes the Go module path (`go run ./tools/setmodule github.com/<owner>/golink`) |
 | `tools/golden.wl` | generates the WXF reference data used by the Go tests |
@@ -232,21 +232,36 @@ go test ./wxf -run=xxx -fuzz=FuzzDeserialize     # fuzzing of the decoder
 go run ./tools/builddemo                         # demo for all platforms into paclet/GoLink/Resources/bin
 ```
 
+### Trying a change
+
+With Go installed, everything runs locally:
+
+```
+go run ./tools/builddemo        # demo for all platforms into paclet/GoLink/Resources/bin
+```
+
+then, in a fresh Mathematica kernel, open `tools/build_and_test.wl` and run it:
+it makes `dist/GoLink-<version>.paclet`, installs it and runs the test suite
+(`tests/wl/golink_tests.wl`).
+
+Without Go, push the change: the CI workflow builds the demo and publishes the
+folder `GoLink-paclet-folder` as an artifact of the run (GitHub ▸ Actions ▸
+the run ▸ Artifacts). Unzip it and run its `build_and_test.wl`.
+
+Changes to `paclet/GoLink/Kernel/GoLink.wl` alone need no rebuild of the demo.
+
 ### Making a release
 
 1. Update the version in `paclet/GoLink/PacletInfo.m`, `$GoLinkVersion` in
-   `paclet/GoLink/Kernel/GoLink.wl` and `CHANGELOG.md`.
-2. `go run ./tools/builddemo`.
-3. In a fresh Mathematica kernel, copy `tools/build_and_test.wl` and
-   `tests/wl/golink_tests.wl` next to the `paclet/GoLink` folder and run
-   `build_and_test.wl`: it makes `GoLink-<version>.paclet`, installs it and
-   runs the tests.
-4. Tag the commit (`git tag v0.3.0 && git push --tags`) and attach the
-   `.paclet` file to the GitHub release.
+   `paclet/GoLink/Kernel/GoLink.wl` and `CHANGELOG.md`; commit and push.
+2. Build and test the `.paclet` as above (locally, or from the CI artifact of
+   that commit) and check that all tests pass.
+3. Tag the commit: `git tag v0.3.1` and `git push origin v0.3.1`. The Release
+   workflow runs the tests again and creates the GitHub release.
+4. Attach `GoLink-<version>.paclet` to the release.
 
 GitHub Actions runs `go vet`, `go test -race` and a short fuzzing session on
-Linux, Windows and macOS for every push, and builds the demo for every
-platform when a tag is pushed.
+Linux, Windows and macOS for every push.
 
 ## License
 

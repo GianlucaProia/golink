@@ -31,7 +31,7 @@ GoLinkDemoExecutable::nodemo = "No demo program for this platform (`1`).";
 
 Begin["`Private`"];
 
-$GoLinkVersion = "0.3.0";
+$GoLinkVersion = "0.3.1";
 $packageDirectory = DirectoryName[$InputFileName];
 
 $links = <||>;       (* link key -> GoLinkObject *)

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.1 — 2026-12
+
+Tooling only; no change to the Go package or to the paclet functions.
+
+- `tools/build_and_test.wl` runs both from `tools/` in the repository and from
+  the paclet-folder artifact, and explains what is missing (demo not built,
+  wrong folder, kernel already using GoLink).
+- The CI workflow publishes the paclet folder with the demo for every platform
+  as an artifact of each run, so a change can be tested without installing Go.
+- Releases no longer carry the paclet-folder zip: only the `.paclet`.
+- README: how to try a change and how to make a release.
+
 ## 0.3.0 — 2026-12
 
 First public version.

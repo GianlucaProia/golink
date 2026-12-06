@@ -1,8 +1,9 @@
 name: Release
 
-# Pushing a tag such as v0.3.0 builds the demo for every platform and publishes
-# the paclet folder (with the executables) as a release asset. The .paclet file
-# itself is made with Mathematica (tools/build_and_test.wl) and attached by hand.
+# Pushing a tag such as v0.3.1 runs the tests and creates the GitHub release
+# with generated notes. The .paclet is made with Mathematica from the
+# GoLink-paclet-folder artifact of the CI run of the same commit, and attached
+# to the release by hand.
 
 on:
   push:
@@ -21,12 +22,6 @@ jobs:
           go-version: "1.24"
       - run: go test ./...
       - run: go run ./tools/builddemo
-      - name: Package the paclet folder
-        run: |
-          mkdir -p dist
-          cp tools/build_and_test.wl tests/wl/golink_tests.wl paclet/
-          cd paclet && zip -r ../dist/GoLink-${GITHUB_REF_NAME#v}-paclet-folder.zip GoLink build_and_test.wl golink_tests.wl
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.zip
           generate_release_notes: true
