@@ -1,0 +1,171 @@
+// golink-demo exposes a few example functions to the Wolfram Language.
+// It is shipped with the GoLink paclet (GoLinkDemoExecutable[]) and used by
+// the tests and the Getting Started notebook.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"math/rand"
+	"strings"
+	"time"
+
+	"github.com/GianlucaProia/golink"
+	"github.com/GianlucaProia/golink/wxf"
+)
+
+// Add adds two numbers.
+func Add(a, b float64) float64 { return a + b }
+
+// Greet returns a greeting.
+func Greet(name string) string { return "Hello " + name + ", greetings from Go!" }
+
+// Summary is returned as an Association.
+type Summary struct {
+	N    int
+	Mean float64
+	Min  float64
+	Max  float64
+}
+
+// Stats summarizes a list of numbers; an empty list is an error.
+func Stats(xs []float64) (Summary, error) {
+	if len(xs) == 0 {
+		return Summary{}, errors.New("empty list")
+	}
+	s := Summary{N: len(xs), Min: math.Inf(1), Max: math.Inf(-1)}
+	sum := 0.0
+	for _, x := range xs {
+		sum += x
+		s.Min = math.Min(s.Min, x)
+		s.Max = math.Max(s.Max, x)
+	}
+	s.Mean = sum / float64(len(xs))
+	return s, nil
+}
+
+// Matrix returns an n×n matrix with entries i + j/10 (a packed rank-2 array).
+func Matrix(n int) [][]float64 {
+	m := make([][]float64, n)
+	for i := range m {
+		m[i] = make([]float64, n)
+		for j := range m[i] {
+			m[i][j] = float64(i+1) + float64(j+1)/10
+		}
+	}
+	return m
+}
+
+// SafeDivide fails on division by zero.
+func SafeDivide(a, b float64) (float64, error) {
+	if b == 0 {
+		return 0, errors.New("division by zero")
+	}
+	return a / b, nil
+}
+
+// Panic panics: GoLink turns it into a Failure and the program keeps running.
+func Panic() string {
+	var m map[string]int
+	m["boom"] = 1 // assignment to nil map
+	return "never"
+}
+
+// Mirror returns its argument unchanged: a round trip of any expression.
+func Mirror(x wxf.Expr) wxf.Expr { return x }
+
+// TallyWords counts words (case-insensitive); it takes any number of strings.
+func TallyWords(words ...string) map[string]int {
+	out := map[string]int{}
+	for _, w := range words {
+		out[strings.ToLower(w)]++
+	}
+	return out
+}
+
+// SleepFor waits and cannot be interrupted: if the call is aborted, the
+// Wolfram Language returns at once and the late result is discarded.
+func SleepFor(seconds float64) string {
+	time.Sleep(time.Duration(seconds * float64(time.Second)))
+	return "awake"
+}
+
+// BusyWork simulates a long computation that stops when the call is aborted
+// (Abort Evaluation, TimeConstrained, TimeConstraint): it receives a context.
+func BusyWork(ctx context.Context, seconds float64) (string, error) {
+	end := time.Now().Add(time.Duration(seconds * float64(time.Second)))
+	steps := 0
+	for time.Now().Before(end) {
+		select {
+		case <-ctx.Done():
+			return "", fmt.Errorf("interrupted after %d steps", steps)
+		case <-time.After(10 * time.Millisecond):
+			steps++
+		}
+	}
+	return fmt.Sprintf("completed in %d steps", steps), nil
+}
+
+// Sample is one reading of the simulated sensor.
+type Sample struct {
+	T           float64 `wxf:"t"`           // seconds since the start
+	Temperature float64 `wxf:"Temperature"` // °C
+	Pressure    float64 `wxf:"Pressure"`    // bar
+}
+
+// Sensor is a stream: it simulates a plant sensor read every period seconds
+// until the Wolfram Language side stops it.
+func Sensor(ctx context.Context, emit golink.Emitter, period float64) error {
+	start := time.Now()
+	tick := time.NewTicker(time.Duration(period * float64(time.Second)))
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case now := <-tick.C:
+			t := now.Sub(start).Seconds()
+			s := Sample{
+				T:           math.Round(t*1000) / 1000,
+				Temperature: 60 + 8*math.Sin(2*math.Pi*t/10) + rand.NormFloat64()*0.3,
+				Pressure:    2 + 0.2*math.Cos(2*math.Pi*t/7) + rand.NormFloat64()*0.02,
+			}
+			if err := emit(s); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// Countdown is a finite stream: it emits n, n-1, ..., 1 and ends.
+func Countdown(ctx context.Context, emit golink.Emitter, n int, period float64) error {
+	for i := n; i >= 1; i-- {
+		if err := emit(i); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(period * float64(time.Second))):
+		}
+	}
+	return nil
+}
+
+func main() {
+	golink.Export("Add", Add)
+	golink.Export("Greet", Greet)
+	golink.Export("Stats", Stats)
+	golink.Export("Matrix", Matrix)
+	golink.Export("SafeDivide", SafeDivide)
+	golink.Export("Panic", Panic)
+	golink.Export("Mirror", Mirror)
+	golink.Export("TallyWords", TallyWords)
+	golink.Export("SleepFor", SleepFor)
+	golink.Export("BusyWork", BusyWork)
+	golink.Export("Sensor", Sensor)
+	golink.Export("Countdown", Countdown)
+	golink.Run()
+}

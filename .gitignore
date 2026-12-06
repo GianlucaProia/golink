@@ -1,0 +1,8 @@
+# demo executables: built with `go run ./tools/builddemo` and shipped in the release .paclet
+paclet/GoLink/Resources/bin/
+
+# build and test outputs
+*.paclet
+dist/
+*_results.txt
+*.log

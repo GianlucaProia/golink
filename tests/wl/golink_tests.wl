@@ -1,0 +1,104 @@
+(* ::Package:: *)
+(* GoLink test suite. Loads the installed paclet with Needs["GoLink`"] and
+   checks calls, conversions, errors, interruption, streams and performance
+   with both transports. Writes golink_tests_results.txt next to this file. *)
+
+$testDir = If[StringQ[$InputFileName] && $InputFileName =!= "",
+   DirectoryName[$InputFileName], NotebookDirectory[]];
+Needs["GoLink`"];
+
+results = {}; nPass = 0; nFail = 0;
+log[s_] := (Print[s]; AppendTo[results, ToString[s]]);
+check[name_, test_] := Module[{r = Quiet[Check[TrueQ[test], False]]},
+   If[r, nPass++, nFail++];
+   log[If[r, "PASS  ", "FAIL  "] <> name]; r];
+SetAttributes[check, HoldRest];
+ms[t_] := ToString[NumberForm[1000 t, 3]] <> " ms";
+call[s_String] := ToExpression[s];   (* demo symbols exist only after GoLinkStart *)
+
+log["Mathematica " <> $Version];
+log["GoLink " <> $GoLinkVersion <> " loaded from " <> DirectoryName[FindFile["GoLink`"]]];
+exe = GoLinkDemoExecutable[];
+check["demo program for " <> $SystemID, StringQ[exe] && FileExistsQ[exe]];
+check["Getting Started notebook in the paclet",
+  FileExistsQ[FileNameJoin[{ParentDirectory[DirectoryName[FindFile["GoLink`"]]], "Examples", "GettingStarted.nb"}]]];
+
+runTests[transport_] := Module[{link, x, t, s, d, st, samples, big},
+  log["\n===== " <> transport <> " ====="];
+  link = GoLinkStart[exe, "Transport" -> transport];
+  If[Head[link] =!= GoLinkObject, log["FAIL  GoLinkStart"]; nFail++; Return[]];
+  log["      " <> ToString[link]];
+
+  (* calls and conversions *)
+  check["GoFunctions lists 12 functions", Length[Normal[GoFunctions[link]]] == 12];
+  check["no demo function has the name of a built-in",
+   Select[Normal[GoFunctions[link]][[All, "Name"]], Names["System`" <> #] =!= {} &] === {}];
+  check["Add[2, 3]", call["Add[2, 3]"] === 5.];
+  check["usage shows the Go signature", StringContainsQ[call["MessageName[Add, \"usage\"]"], "float64"]];
+  check["Greet with non-ASCII text", call["Greet[\"Niccol\\[OGrave]\"]"] === "Hello Niccol\[OGrave], greetings from Go!"];
+  check["Stats -> Association", call["Stats[N[Range[10]]]"] === <|"N" -> 10, "Mean" -> 5.5, "Min" -> 1., "Max" -> 10.|>];
+  x = call["Matrix[3]"];
+  check["Matrix -> packed matrix", x == Table[i + j/10., {i, 3}, {j, 3}] && Developer`PackedArrayQ[x]];
+  check["TallyWords (variadic, map)", call["TallyWords[\"a\", \"B\", \"b\"]"] === <|"a" -> 1, "b" -> 2|>];
+  samples = {2^100, -2^63, 1/3, 1 + 2 I, N[Pi, 40], "\[Euro] \[Alpha]", foo[bar, {1, 2}],
+    <|"a" -> {1, 2.5}, 3 -> qq :> rr|>, ByteArray[Range[0, 255]],
+    Developer`ToPackedArray[N[{{1, 2, 3}, {4, 5, 6}}]], Developer`ToPackedArray[N[{1 + I, 2 - I}]],
+    Developer`ToPackedArray[N[Array[Plus, {2, 3, 4}]]], NumericArray[{{1, 2}, {3, 255}}, "UnsignedInteger8"]};
+  check["Mirror round trip of " <> ToString[Length[samples]] <> " kinds of expressions",
+   AllTrue[samples, With[{y = call["Mirror"][#]}, y === # && Developer`PackedArrayQ[y] === Developer`PackedArrayQ[#]] &]];
+
+  (* errors *)
+  check["Go error -> Failure", FailureQ[call["SafeDivide[1, 0]"]]];
+  check["panic -> Failure", FailureQ[call["Panic[]"]]];
+  check["wrong argument type -> Failure", FailureQ[call["Add[\"one\", 1]"]]];
+  check["unknown function -> Failure", FailureQ[GoCall[link, "NoSuchFunction"]]];
+  check["link still works", call["Add[1, 1]"] === 2.];
+
+  (* interruption *)
+  {t, x} = AbsoluteTiming[GoCall[link, "BusyWork", 10, TimeConstraint -> 1]];
+  check["TimeConstraint -> 1 stops BusyWork (" <> ms[t] <> ")", First[x] === "GoTimeout" && t < 1.5];
+  {t, x} = AbsoluteTiming[TimeConstrained[call["BusyWork[10]"], 1]];
+  check["TimeConstrained stops BusyWork (" <> ms[t] <> ")", x === $Aborted && t < 1.5];
+  {t, x} = AbsoluteTiming[TimeConstrained[call["SleepFor[1.5]"], 0.3]];
+  check["non-interruptible call returns at once (" <> ms[t] <> ")", x === $Aborted && t < 0.8];
+  check["calls work while SleepFor finishes in Go", call["Add[2, 2]"] === 4.];
+  Pause[1.5];
+  check["late result discarded", call["Add[3, 3]"] === 6.];
+
+  (* streams *)
+  s = call["Countdown[5, 0.02]"];
+  check["Countdown -> GoStreamObject", Head[s] === GoStreamObject];
+  Pause[0.4];
+  check["finite stream: all values, Finished", GoStreamRead[s] === {5, 4, 3, 2, 1} && GoStreamStatus[s]["Status"] === "Finished"];
+  s = call["Sensor[0.02, \"MaxItems\" -> 5000]"];
+  Pause[2];
+  d = GoStreamRead[s]; st = GoStreamStatus[s];
+  log["      Sensor at 50 Hz for 2 s: " <> ToString[st["Count"]] <> " values, largest gap " <>
+    ToString[Max[Differences[d[[All, "t"]]]]] <> " s, lost " <> ToString[st["Lost"]]];
+  check["no values lost", Abs[st["Count"] - Round[Last[d]["t"]/0.02]] <= 2 && Max[Differences[d[[All, "t"]]]] < 0.1 && st["Lost"] == 0];
+  GoStreamStop[s]; Pause[0.3]; GoStreamRead[s];
+  check["GoStreamStop -> Stopped", GoStreamStatus[s]["Status"] === "Stopped"];
+  hits = {};
+  s = GoStreamStart[link, "Countdown", 3, 0.02, "Handler" -> (AppendTo[hits, #] &)];
+  Pause[0.3]; GoStreamRead[s];
+  check["Handler called for every value", hits === {3, 2, 1}];
+  check["calling a stream with GoCall -> Failure", FailureQ[GoCall[link, "Sensor", 0.1]]];
+
+  (* performance *)
+  GoCall[link, "Add", 1., 2.];
+  t = First[AbsoluteTiming[Do[GoCall[link, "Add", 1., 2.], {300}]]]/300;
+  log["      latency per call: " <> ms[t]];
+  big = RandomReal[1, 10^6];
+  {t, x} = AbsoluteTiming[call["Mirror"][big]];
+  check["8 MB round trip identical (" <> ms[t] <> ")", x === big];
+
+  GoLinkStop[link];
+  check["GoLinkStop removes the symbols", Names["GolinkDemo`*"] === {}];
+  ];
+
+runTests["TCP"];
+runTests["ZMQ"];
+
+log["\n" <> ToString[nPass] <> " passed, " <> ToString[nFail] <> " failed"];
+Export[FileNameJoin[{$testDir, "golink_tests_results.txt"}], StringRiffle[results, "\n"], "Text"];
+Print["Results written to ", FileNameJoin[{$testDir, "golink_tests_results.txt"}]];

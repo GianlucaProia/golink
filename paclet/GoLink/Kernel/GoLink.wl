@@ -1,0 +1,320 @@
+(* ::Package:: *)
+(* GoLink: call Go functions from the Wolfram Language.                       *)
+(* A Go program built with the golink package is started with StartProcess;   *)
+(* the two sides talk over a local socket with WXF messages.                   *)
+(* MIT License - see LICENSE.                                                  *)
+
+BeginPackage["GoLink`"];
+
+$GoLinkVersion::usage = "$GoLinkVersion is the version of the GoLink paclet.";
+GoLinkStart::usage = "GoLinkStart[\"program\"] starts a Go program built with golink, defines a Wolfram Language symbol for each exported function and returns a GoLinkObject.";
+GoCall::usage = "GoCall[link, \"Function\", arg1, arg2, ...] calls an exported Go function. A final argument TimeConstraint -> t limits the call to t seconds.";
+GoFunctions::usage = "GoFunctions[link] lists the exported Go functions with their argument and result types.";
+GoLinkStop::usage = "GoLinkStop[link] closes the link, ends the Go program and removes the symbols it defined.";
+GoLinkObject::usage = "GoLinkObject[...] represents a running, linked Go program.";
+GoLinks::usage = "GoLinks[] returns the active Go links.";
+GoLinkGettingStarted::usage = "GoLinkGettingStarted[] opens the Getting Started notebook of GoLink.";
+GoLinkDemoExecutable::usage = "GoLinkDemoExecutable[] returns the path of the demo Go program shipped with the paclet for this platform.";
+GoStreamStart::usage = "GoStreamStart[link, \"Function\", args...] starts a Go stream function and returns a GoStreamObject. Optional trailing rules: \"MaxItems\" -> n (values kept in the Wolfram Language, default 1000), \"Buffer\" -> n (values Go keeps while waiting to be collected, default 10000), \"Handler\" -> f (called for every value).";
+GoStreamData::usage = "GoStreamData[stream] gives the latest values received from the stream. Use it inside Dynamic to watch it update.";
+GoStreamRead::usage = "GoStreamRead[stream] collects the values waiting in Go right away and returns the latest values. Useful inside a script, when the automatic collection has no chance to run.";
+GoStreamStatus::usage = "GoStreamStatus[stream] gives the state of the stream, the number of values received and lost, and any error.";
+GoStreamStop::usage = "GoStreamStop[stream] stops the stream.";
+GoStreamObject::usage = "GoStreamObject[...] represents a stream of values produced by a Go function.";
+
+GoLinkStart::start = "The Go program did not start correctly: `1`";
+GoLinkStart::nofile = "File not found: `1`";
+GoLinkStart::conn = "Could not connect to the Go program (`1`).";
+GoLinkStart::shadow = "`1` has the same name as a built-in symbol: use `2` for the Go function.";
+GoLinkStart::reqmode = "ZMQ in REQ mode: calls cannot be interrupted.";
+GoLinkDemoExecutable::nodemo = "No demo program for this platform (`1`).";
+
+Begin["`Private`"];
+
+$GoLinkVersion = "0.3.0";
+$packageDirectory = DirectoryName[$InputFileName];
+
+$links = <||>;       (* link key -> GoLinkObject *)
+$nextId = <||>;      (* link key -> next request id *)
+
+GoLinkDemoExecutable[] := Module[{file},
+  file = FileNameJoin[{ParentDirectory[$packageDirectory], "Resources", "bin", $SystemID,
+     If[StringStartsQ[$SystemID, "Windows"], "golink-demo.exe", "golink-demo"]}];
+  If[FileExistsQ[file], file, Message[GoLinkDemoExecutable::nodemo, $SystemID]; $Failed]];
+
+GoLinkGettingStarted[] := With[{nb = FileNameJoin[{ParentDirectory[$packageDirectory], "Examples", "GettingStarted.nb"}]},
+  If[FileExistsQ[nb], NotebookOpen[nb], $Failed]];
+
+Options[GoLinkStart] = {"Transport" -> "TCP", "Context" -> Automatic,
+   "DefineSymbols" -> True, "LogFile" -> None};
+
+GoLinkStart[exe_String, OptionsPattern[]] := Module[
+  {transport = ToUpperCase[OptionValue["Transport"]], proc, line, port, sock, mode, key, link, ctx},
+  If[! FileExistsQ[exe], Message[GoLinkStart::nofile, exe]; Return[$Failed]];
+  proc = StartProcess[Join[{exe, "-golink-transport", ToLowerCase[transport]},
+     If[StringQ[OptionValue["LogFile"]], {"-golink-log", OptionValue["LogFile"]}, {}]]];
+  If[FailureQ[proc], Return[proc]];
+  line = ReadLine[proc];
+  If[! StringQ[line] || ! StringStartsQ[line, "GOLINK READY"],
+   Quiet[KillProcess[proc]];
+   Message[GoLinkStart::start, line]; Return[$Failed]];
+  port = ToExpression[Last[StringSplit[line]]];
+  {sock, mode} = connect[transport, port];
+  If[sock === $Failed,
+   Quiet[KillProcess[proc]];
+   Message[GoLinkStart::conn, transport]; Return[$Failed]];
+  If[mode === "ZMQ_REQ", Message[GoLinkStart::reqmode]];
+  key = CreateUUID[];
+  ctx = If[OptionValue["Context"] === Automatic, contextFor[exe], OptionValue["Context"]];
+  link = GoLinkObject[<|"Key" -> key, "Executable" -> exe, "Process" -> proc,
+     "Socket" -> sock, "Transport" -> transport, "Mode" -> mode, "Port" -> port,
+     "Context" -> If[TrueQ[OptionValue["DefineSymbols"]], ctx, None]|>];
+  $links[key] = link;
+  $nextId[key] = 1;
+  If[TrueQ[OptionValue["DefineSymbols"]], defineSymbols[link, ctx]];
+  link
+  ];
+
+(* "golink-demo.exe" -> "GolinkDemo`" *)
+contextFor[exe_] := StringJoin[Capitalize /@ StringSplit[FileBaseName[exe], Except[WordCharacter] | "_"]] <> "`";
+
+connect["ZMQ", port_] := Catch[
+   Do[
+    With[{s = Quiet[SocketConnect[{"127.0.0.1", port}, m]]},
+     If[Head[s] === SocketObject, Throw[{s, m}]]],
+    {m, {"ZMQ_DEALER", "ZMQ_REQ"}}];
+   {$Failed, None}];
+connect["TCP", port_] := Module[{s = Quiet[SocketConnect[{"127.0.0.1", port}, "TCP"]]},
+  If[Head[s] === SocketObject, {s, "TCP"}, {$Failed, None}]];
+connect[_, _] := {$Failed, None};
+
+(* ---- Wolfram Language symbols for the Go functions ---- *)
+
+defineSymbols[link_GoLinkObject, ctx_String] := Module[{fs = functionList[link], shadowed = {}},
+  If[! ListQ[fs], Return[$Failed]];
+  Do[
+   With[{name = f["Name"], usage = usageText[f]},
+    If[Names["System`" <> name] =!= {}, AppendTo[shadowed, name]];
+    ToExpression[ctx <> name, InputForm,
+     Function[s,
+      Unprotect[s]; ClearAll[s];
+      If[TrueQ[f["Stream"]],
+       s[args___] := GoStreamStart[link, name, args],
+       s[args___] := GoCall[link, name, args]];
+      s::usage = usage,
+      HoldAll]]],
+   {f, fs}];
+  If[! MemberQ[$ContextPath, ctx], AppendTo[$ContextPath, ctx]];
+  Scan[Message[GoLinkStart::shadow, #, ctx <> #] &, shadowed];
+  ];
+
+usageText[f_] := f["Name"] <> "[" <> StringRiffle[f["Arguments"], ", "] <> "] \[RightArrow] " <>
+   StringRiffle[f["Results"], ", "] <> "   (" <>
+   Which[TrueQ[f["Stream"]], "Go stream: returns a GoStreamObject",
+    TrueQ[f["Cancellable"]], "Go function, interruptible",
+    True, "Go function"] <> ")";
+
+(* ---- sending and receiving one message ---- *)
+
+le32[n_Integer] := ByteArray[Reverse[IntegerDigits[n, 256, 4]]];
+fromLE32[b_ByteArray] := Normal[b[[1 ;; 4]]] . {1, 256, 65536, 16777216};
+
+(* In Mathematica 12.1 BinaryWrite on a ZMQ socket sends only the first 1024
+   bytes of a message: use the internal function that writes the whole message
+   when it exists. *)
+zmqWrite[sock_, bytes_] := If[Names["ZeroMQLink`ZMQSocketWriteMessage"] =!= {},
+   Symbol["ZeroMQLink`ZMQSocketWriteMessage"][sock, bytes],
+   BinaryWrite[sock, bytes]];
+
+send[GoLinkObject[a_], bytes_ByteArray] := Switch[a["Transport"],
+   "ZMQ", zmqWrite[a["Socket"], bytes],
+   "TCP", BinaryWrite[a["Socket"], Join[le32[Length[bytes]], bytes]]];
+
+receive[link : GoLinkObject[a_]] := Switch[a["Transport"],
+   "ZMQ", SocketReadMessage[a["Socket"]],
+   "TCP", receiveTCP[link]];
+
+(* TCP is a byte stream: one read may hold the end of a message and the start
+   of the next; the rest is kept in $buffer for the next read. Reads are done
+   in chunks because ReadByteArray on a socket blocks in Mathematica 12.1. *)
+$buffer = <||>;   (* link key -> unconsumed ByteArray, or None *)
+
+receiveTCP[GoLinkObject[a_]] := Catch[Module[
+  {key = a["Key"], sock = a["Socket"], chunks, have, n = -1, b, all},
+  b = Lookup[$buffer, key, None];
+  chunks = If[ByteArrayQ[b], {b}, {}];
+  have = If[ByteArrayQ[b], Length[b], 0];
+  If[have >= 4, n = fromLE32[b]];
+  While[n < 0 || have < 4 + n,
+   b = SocketReadMessage[sock];
+   If[! ByteArrayQ[b], Throw[$Failed]];
+   chunks = {chunks, b}; have += Length[b];
+   If[n < 0 && have >= 4, n = fromLE32[Join @@ Flatten[chunks]]]];
+  all = If[Length[Flatten[chunks]] == 1, First[Flatten[chunks]], Join @@ Flatten[chunks]];
+  $buffer[key] = If[Length[all] > 4 + n, all[[5 + n ;;]], None];
+  If[n == 0, ByteArray[{}], all[[5 ;; 4 + n]]]
+  ]];
+
+nextId[GoLinkObject[a_]] := With[{k = a["Key"]}, $nextId[k] = Lookup[$nextId, k, 1] + 1; $nextId[k] - 1];
+
+sendCancel[link : GoLinkObject[a_], id_] :=
+  If[a["Mode"] =!= "ZMQ_REQ", Quiet[send[link, BinarySerialize[<|"op" -> "cancel", "target" -> id|>]]]];
+
+(* Sends a request and waits for the response with the same id.
+   Reads are blocking (fast), but during long calls Go sends a progress message
+   every 50 ms, so the kernel regains control regularly to honour aborts and
+   time limits. (SocketReadyQ is not used: on Windows it costs ~16 ms.)
+   Responses of calls interrupted earlier are discarded.
+   WithLocalSettings runs the cleanup on every way out (response, abort,
+   TimeConstrained, error): if no response arrived, Go is told to cancel. *)
+request[link : GoLinkObject[a_], req_Association, limit_ : Infinity] := Module[
+  {id = nextId[link], t0, raw, resp, done = False},
+  send[link, BinarySerialize[Append[req, "id" -> id]]];
+  t0 = AbsoluteTime[];
+  Internal`WithLocalSettings[
+   $requestDepth++,
+   Catch[
+    While[True,
+     raw = receive[link];
+     If[! ByteArrayQ[raw],
+      done = True;
+      Throw[Failure["GoLinkError", <|"MessageTemplate" -> "The connection to the Go program was lost."|>]]];
+     resp = BinaryDeserialize[raw];
+     Which[
+      ! AssociationQ[resp] || resp["id"] =!= id, Null,      (* stale response: discard *)
+      ! TrueQ[resp["progress"]], done = True; Throw[resp],  (* final response *)
+      True, Null];                                          (* progress *)
+     If[limit =!= Infinity && AbsoluteTime[] - t0 > limit,
+      sendCancel[link, id]; done = True;
+      Throw[Failure["GoTimeout", <|"MessageTemplate" -> "Time limit of `1` s exceeded.",
+          "MessageParameters" -> {limit}|>]]]
+     ]],
+   $requestDepth--; If[! done, sendCancel[link, id]]]
+  ];
+
+(* ---- streams ----
+   Stream values wait in a buffer in Go until the Wolfram Language side
+   collects them ("drain") on the normal channel. A ScheduledTask collects every
+   $streamInterval seconds while the kernel is free; GoStreamRead collects at
+   once. (Pushing values with SocketListen loses most of them in 12.1.) *)
+
+$streams = <||>;       (* stream key -> state *)
+$streamData = <||>;    (* stream key -> latest values *)
+$streamInterval = 0.2; (* seconds between automatic collections *)
+$pollTask = None;
+$requestDepth = 0;     (* > 0 while a request waits: the task stays out *)
+
+streamKey[linkKey_, id_] := linkKey <> "/" <> ToString[id];
+setStream[sk_, k_, v_] := ($streams[sk] = Append[$streams[sk], k -> v]);
+activeQ[sk_] := MemberQ[{"Running", "Stopping"}, Lookup[Lookup[$streams, sk, <||>], "Status"]];
+
+(* Collects the values waiting in Go for one stream. *)
+pull[sk_] := Module[{st = $streams[sk], resp, r, items, d},
+  If[! activeQ[sk], Return[Null]];
+  resp = request[st["Link"], <|"op" -> "drain", "target" -> st["Id"]|>, 5];
+  If[! (AssociationQ[resp] && TrueQ[resp["ok"]]),
+   setStream[sk, "Status", "Closed"]; Return[Null]];
+  r = resp["result"];
+  items = r["items"];
+  If[Length[items] > 0,
+   d = Join[Lookup[$streamData, sk, {}], items];
+   If[Length[d] > st["MaxItems"], d = Take[d, -st["MaxItems"]]];
+   $streamData[sk] = d;
+   setStream[sk, "Count", st["Count"] + Length[items]];
+   If[st["Handler"] =!= None, Scan[Quiet[Check[st["Handler"][#], Null]] &, items]]];
+  setStream[sk, "Lost", r["lost"]];
+  If[StringQ[r["error"]], setStream[sk, "Error", r["error"]]];
+  If[r["status"] =!= "Running" || st["Status"] =!= "Stopping", setStream[sk, "Status", r["status"]]];
+  ];
+
+pollAll[] := Module[{active},
+  If[$requestDepth > 0, Return[Null]];   (* a call is in progress: try again next time *)
+  active = Select[Keys[$streams], activeQ];
+  Scan[pull, active];
+  If[Select[Keys[$streams], activeQ] === {}, stopPolling[]]];
+
+ensurePolling[] := If[$pollTask === None,
+   $pollTask = SessionSubmit[ScheduledTask[pollAll[], $streamInterval]]];
+stopPolling[] := If[$pollTask =!= None, Quiet[TaskRemove[$pollTask]]; $pollTask = None];
+
+GoStreamStart[link : GoLinkObject[a_], name_String, args___] := Module[
+  {as = {args}, opts = <|"MaxItems" -> 1000, "Handler" -> None, "Buffer" -> 10000|>, resp, id, sk},
+  While[as =!= {} && MatchQ[Last[as], ("MaxItems" | "Handler" | "Buffer") -> _],
+   opts[Last[as][[1]]] = Last[as][[2]]; as = Most[as]];
+  resp = request[link, <|"op" -> "stream", "function" -> name, "args" -> as,
+     "buffer" -> opts["Buffer"]|>, 10];
+  If[! (AssociationQ[resp] && TrueQ[resp["ok"]]),
+   Return[If[FailureQ[resp], resp,
+     Failure["GoError", <|"MessageTemplate" -> "`Function`: `Message`",
+       "MessageParameters" -> <|"Function" -> name, "Message" -> resp["error"]|>|>]]]];
+  id = resp["result"];
+  sk = streamKey[a["Key"], id];
+  $streams[sk] = <|"Link" -> link, "Id" -> id, "Function" -> name, "Status" -> "Running",
+    "Count" -> 0, "Lost" -> 0, "MaxItems" -> opts["MaxItems"], "Handler" -> opts["Handler"],
+    "Error" -> None|>;
+  $streamData[sk] = {};
+  ensurePolling[];
+  GoStreamObject[<|"Key" -> sk, "Id" -> id, "Function" -> name, "Link" -> link|>]
+  ];
+
+GoStreamData[GoStreamObject[s_]] := Lookup[$streamData, s["Key"], {}];
+
+GoStreamRead[obj : GoStreamObject[s_]] := (pull[s["Key"]]; GoStreamData[obj]);
+
+GoStreamStatus[GoStreamObject[s_]] := With[{st = Lookup[$streams, s["Key"], <||>]},
+   <|"Function" -> s["Function"], "Status" -> Lookup[st, "Status", "Unknown"],
+    "Count" -> Lookup[st, "Count", 0], "Lost" -> Lookup[st, "Lost", 0],
+    "Error" -> Lookup[st, "Error", None]|>];
+
+GoStreamStop[GoStreamObject[s_]] := (
+   If[Lookup[Lookup[$streams, s["Key"], <||>], "Status"] === "Running",
+    setStream[s["Key"], "Status", "Stopping"];
+    sendCancel[s["Link"], s["Id"]]];
+   Null);
+
+Format[GoStreamObject[s_Association]] :=
+  "GoStreamObject[" <> s["Function"] <> ", " <> ToString[Lookup[Lookup[$streams, s["Key"], <||>], "Status", "?"]] <> "]";
+
+(* ---- public functions ---- *)
+
+GoCall[link_GoLinkObject, name_String, args___] := Module[{a = {args}, limit = Infinity, resp},
+  If[a =!= {} && MatchQ[Last[a], TimeConstraint -> _?Positive],
+   limit = Last[a][[2]]; a = Most[a]];
+  resp = request[link, <|"op" -> "call", "function" -> name, "args" -> a|>, limit];
+  Which[
+   FailureQ[resp], resp,
+   TrueQ[resp["ok"]], resp["result"],
+   True, Failure["GoError", <|"MessageTemplate" -> "`Function`: `Message`",
+     "MessageParameters" -> <|"Function" -> name, "Message" -> resp["error"]|>|>]]
+  ];
+
+functionList[link_GoLinkObject] := Module[{resp = request[link, <|"op" -> "list"|>, 10]},
+  If[AssociationQ[resp] && TrueQ[resp["ok"]], resp["result"], $Failed]];
+
+GoFunctions[link_GoLinkObject] := With[{fs = functionList[link]},
+  If[ListQ[fs], Dataset[fs], fs]];
+
+GoLinks[] := Values[$links];
+
+GoLinkStop[link : GoLinkObject[a_]] := (
+  Quiet[request[link, <|"op" -> "quit"|>, 2]];
+  Scan[If[StringStartsQ[#, a["Key"] <> "/"] && MemberQ[{"Running", "Stopping"}, $streams[#]["Status"]],
+     setStream[#, "Status", "Closed"]] &, Keys[$streams]];
+  If[Select[Keys[$streams], activeQ] === {}, stopPolling[]];
+  Quiet[Close[a["Socket"]]];
+  Pause[0.1];
+  Quiet[KillProcess[a["Process"]]];
+  If[StringQ[a["Context"]],
+   $ContextPath = DeleteCases[$ContextPath, a["Context"]];
+   Quiet[Remove[Evaluate[a["Context"] <> "*"]]]];
+  KeyDropFrom[$links, a["Key"]];
+  KeyDropFrom[$nextId, a["Key"]];
+  KeyDropFrom[$buffer, a["Key"]];
+  Null);
+
+Format[GoLinkObject[a_Association]] :=
+  "GoLinkObject[" <> FileNameTake[a["Executable"]] <> ", " <> a["Transport"] <>
+   ", port " <> ToString[a["Port"]] <> "]";
+
+End[];
+EndPackage[];

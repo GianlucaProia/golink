@@ -1,0 +1,253 @@
+# GoLink
+
+**Call Go functions from the Wolfram Language, in the style of J/Link.**
+
+You write ordinary Go functions, register them with one line, and call them
+from a notebook as if they were Wolfram Language functions:
+
+```go
+func Add(a, b float64) float64 { return a + b }
+
+func main() {
+    golink.Export("Add", Add)
+    golink.Run()
+}
+```
+
+```wolfram
+Needs["GoLink`"]
+link = GoLinkStart["myprogram.exe"];
+Add[2, 3]           (* 5. — computed in Go *)
+?Add                (* Add[float64, float64] → float64   (Go function) *)
+GoLinkStop[link]
+```
+
+GoLink provides:
+
+- **Automatic conversion** between Go values and Wolfram Language expressions:
+  numbers, strings, lists, packed arrays, `NumericArray`, `ByteArray`,
+  associations from maps and structs, big integers, complex numbers, errors.
+- **Automatic symbols** with usage messages that show the Go signature.
+- **Interruption and time limits**: *Abort Evaluation*, `TimeConstrained` and
+  `TimeConstraint -> t` stop a call; a Go function that takes a
+  `context.Context` is actually cancelled.
+- **Streams from goroutines**: a Go function can keep sending values (for
+  example a sensor or a PLC read every 100 ms) that you can plot live with
+  `Dynamic`, with no data lost.
+- **Isolation**: the Go program runs in its own process. A panic becomes a
+  `Failure`; a crash cannot take the kernel down.
+- **Pure Go, no dependencies**: no cgo, no Wolfram libraries, one static
+  executable per platform.
+
+Status: version 0.3.0, tested with Mathematica 12.1.1 on Windows 64-bit.
+Other versions and platforms are expected to work but have not been tested yet.
+
+## Install
+
+1. Download `GoLink-0.3.0.paclet` from the
+   [releases page](https://github.com/GianlucaProia/golink/releases) and install it once:
+   ```wolfram
+   PacletInstall["path/to/GoLink-0.3.0.paclet"]
+   ```
+2. Load it and try the bundled demo program:
+   ```wolfram
+   Needs["GoLink`"]
+   link = GoLinkStart[GoLinkDemoExecutable[]];
+   GoFunctions[link]
+   ```
+3. Open the tutorial: `GoLinkGettingStarted[]`.
+
+The paclet ships the demo for Windows, Linux (x86-64, ARM64) and macOS
+(Intel, Apple silicon).
+
+## Writing your own Go program
+
+```go
+package main
+
+import (
+    "context"
+    "errors"
+
+    "github.com/GianlucaProia/golink"
+)
+
+type Summary struct {
+    N    int
+    Mean float64
+}
+
+// Plain function: arguments and results are converted automatically.
+func Mean(xs []float64) (Summary, error) {
+    if len(xs) == 0 {
+        return Summary{}, errors.New("empty list")   // becomes a Failure
+    }
+    s := 0.0
+    for _, x := range xs { s += x }
+    return Summary{len(xs), s / float64(len(xs))}, nil   // becomes <|"N" -> ..., "Mean" -> ...|>
+}
+
+// Interruptible function: the context is supplied by GoLink and cancelled
+// when the call is aborted. It is not an argument on the Wolfram side.
+func Simulate(ctx context.Context, steps int) (float64, error) { ... }
+
+// Stream: emit values until the Wolfram side stops the stream.
+func Sensor(ctx context.Context, emit golink.Emitter, period float64) error { ... }
+
+func main() {
+    golink.Export("Mean", Mean)
+    golink.Export("Simulate", Simulate)
+    golink.Export("Sensor", Sensor)
+    golink.Run()
+}
+```
+
+Add the module with `go get github.com/GianlucaProia/golink`, build your program as
+usual (`go build`) and start it with `GoLinkStart["path/to/program"]`.
+For other platforms: `GOOS=linux GOARCH=amd64 go build`.
+
+Allowed shapes:
+
+| Go signature | Wolfram Language call |
+|---|---|
+| `func(args...) T`, `func(args...) (T, error)`, `func(args...) error`, `func(args...)` | `Name[args...]` |
+| `func(ctx context.Context, args...) ...` | `Name[args...]`, interruptible |
+| `func(args..., rest ...T) ...` | `Name[args..., r1, r2, ...]` |
+| `func(ctx context.Context, emit golink.Emitter, args...) error` | `Name[args...]` returns a `GoStreamObject` |
+
+### Type conversion
+
+| Go | Wolfram Language |
+|---|---|
+| `nil`, nil pointer | `Null` |
+| `bool` | `True`, `False` |
+| integers, `*big.Int` | `Integer` |
+| `float32`, `float64` | `Real` |
+| `complex64`, `complex128` | `Complex[re, im]` |
+| `string` | `String` |
+| `[]byte` | `ByteArray` |
+| rectangular numeric slices (`[]float64`, `[][]int32`, ...) | packed arrays |
+| other slices | `List` |
+| maps | `Association` (keys sorted) |
+| structs | `Association` of exported fields; tag `` `wxf:"name,omitempty"` ``, `` `wxf:"-"` `` skips |
+| `error` | `Failure["GoError", ...]` |
+| `wxf.Expr` | any expression, unchanged |
+
+Conversions also work in the other direction, with checks: an `Integer` can be
+passed where Go expects a `float64`, a list of numbers where it expects a slice,
+an `Association` where it expects a struct or a map.
+
+## Interruption and time limits
+
+```wolfram
+GoCall[link, "Simulate", 10^9, TimeConstraint -> 2]   (* Failure["GoTimeout", ...] after 2 s *)
+TimeConstrained[Simulate[10^9], 2]                    (* $Aborted after 2 s *)
+Simulate[10^9]                                        (* Evaluation ▸ Abort Evaluation *)
+```
+
+In all three cases the kernel returns at once and Go is told to cancel. A
+function with a `context.Context` stops; one without it finishes in the
+background and its late result is discarded. The link stays usable.
+
+## Streams
+
+```wolfram
+s = Sensor[0.1, "MaxItems" -> 300];
+Dynamic[ListLinePlot[GoStreamData[s][[All, {"t", "Temperature"}]]]]
+GoStreamStatus[s]     (* <|"Status" -> "Running", "Count" -> 1234, "Lost" -> 0, ...|> *)
+GoStreamStop[s]
+```
+
+Values wait in a buffer in Go (`"Buffer" -> n`, default 10000) and are
+collected five times per second while the kernel is free. When the kernel is
+busy the buffer keeps filling and nothing is lost unless it overflows, which
+`"Lost"` reports. `"Handler" -> f` calls `f` on every value; `GoStreamRead[s]`
+collects at once (useful in scripts).
+
+## Transports
+
+| | `"Transport" -> "TCP"` (default) | `"Transport" -> "ZMQ"` |
+|---|---|---|
+| small call | ~0.3 ms | ~2 ms |
+| 8 MB round trip | ~0.6 s | ~0.12 s |
+
+Measured on Mathematica 12.1.1, Windows 10. Use TCP for many small calls and
+ZMQ for large data.
+
+## How it works
+
+```
+Wolfram Language  ⇄  local socket (TCP or ZeroMQ), WXF messages  ⇄  Go program
+```
+
+- `GoLinkStart` starts the Go program with `StartProcess`. The program listens
+  on `127.0.0.1` only, on a free port, and prints it.
+- Every request and response is an association serialized with WXF, the format
+  of `BinarySerialize`. The `wxf` package is a complete WXF implementation,
+  checked byte for byte against Mathematica and fuzz-tested.
+- Calls run concurrently in goroutines and carry an id. During a long call Go
+  sends a progress message every 50 ms, so the kernel can check for aborts and
+  time limits while waiting with fast blocking reads.
+- The program ends when the link is closed or when the kernel quits.
+
+The ZeroMQ side is a small built-in implementation of ZMTP 3.0, so there are no
+external dependencies.
+
+## Known limitations of Mathematica 12.1
+
+Found while building GoLink; worked around in the paclet:
+
+- `BinaryWrite` on a ZeroMQ socket sends only the first 1024 bytes of a message
+  (GoLink uses `ZeroMQLink`ZMQSocketWriteMessage` instead).
+- `ReadByteArray` on a socket blocks.
+- `SocketReadyQ` costs about 16 ms on Windows when no data is waiting.
+- `SocketListen` drops most of the data when messages arrive quickly, so
+  streams are collected by polling instead of being pushed.
+
+## Compared with J/Link
+
+GoLink cannot load arbitrary code at run time: Go is compiled, so the functions
+you want to call must be registered with `Export` in a program you build. In
+exchange it is small, starts in milliseconds, and its goroutines make
+concurrency and live data straightforward.
+
+## Repository
+
+| Path | Contents |
+|---|---|
+| `golink.go`, `transport.go` | the Go package |
+| `wxf/` | WXF encoder and decoder, `Marshal`/`Unmarshal` |
+| `cmd/golink-demo/` | the demo program |
+| `paclet/GoLink/` | the Wolfram Language paclet |
+| `tests/wl/` | Wolfram Language test suite |
+| `tools/build_and_test.wl` | makes the `.paclet`, installs it and runs the tests |
+| `tools/builddemo/` | cross-compiles the demo for all platforms |
+| `tools/setmodule/` | changes the Go module path (`go run ./tools/setmodule github.com/<owner>/golink`) |
+| `tools/golden.wl` | generates the WXF reference data used by the Go tests |
+| `tools/make_notebook.py` | generates the Getting Started notebook |
+
+```
+go test ./...                                    # Go tests (including byte-exact WXF checks)
+go test ./wxf -run=xxx -fuzz=FuzzDeserialize     # fuzzing of the decoder
+go run ./tools/builddemo                         # demo for all platforms into paclet/GoLink/Resources/bin
+```
+
+### Making a release
+
+1. Update the version in `paclet/GoLink/PacletInfo.m`, `$GoLinkVersion` in
+   `paclet/GoLink/Kernel/GoLink.wl` and `CHANGELOG.md`.
+2. `go run ./tools/builddemo`.
+3. In a fresh Mathematica kernel, copy `tools/build_and_test.wl` and
+   `tests/wl/golink_tests.wl` next to the `paclet/GoLink` folder and run
+   `build_and_test.wl`: it makes `GoLink-<version>.paclet`, installs it and
+   runs the tests.
+4. Tag the commit (`git tag v0.3.0 && git push --tags`) and attach the
+   `.paclet` file to the GitHub release.
+
+GitHub Actions runs `go vet`, `go test -race` and a short fuzzing session on
+Linux, Windows and macOS for every push, and builds the demo for every
+platform when a tag is pushed.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
