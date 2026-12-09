@@ -30,7 +30,7 @@ runTests[transport_] := Module[{link, x, t, s, d, st, samples, big},
   log["      " <> ToString[link]];
 
   (* calls and conversions *)
-  check["GoFunctions lists 12 functions", Length[Normal[GoFunctions[link]]] == 12];
+  check["GoFunctions lists 13 functions", Length[Normal[GoFunctions[link]]] == 13];
   check["no demo function has the name of a built-in",
    Select[Normal[GoFunctions[link]][[All, "Name"]], Names["System`" <> #] =!= {} &] === {}];
   check["Add[2, 3]", call["Add[2, 3]"] === 5.];
@@ -45,6 +45,9 @@ runTests[transport_] := Module[{link, x, t, s, d, st, samples, big},
   check["Stats -> Association", call["Stats[N[Range[10]]]"] === <|"N" -> 10, "Mean" -> 5.5, "Min" -> 1., "Max" -> 10.|>];
   x = call["Matrix[3]"];
   check["Matrix -> packed matrix", x == Table[i + j/10., {i, 3}, {j, 3}] && Developer`PackedArrayQ[x]];
+  x = call["Mandelbrot[-2, 1, -1, 1, 31, 21, 200]"];
+  check["Mandelbrot -> packed 21x31 matrix, 0 inside the set",
+   Dimensions[x] == {21, 31} && Developer`PackedArrayQ[x] && x[[11, 21]] == 0 && x[[1, 1]] > 0];
   check["TallyWords (variadic, map)", call["TallyWords[\"a\", \"B\", \"b\"]"] === <|"a" -> 1, "b" -> 2|>];
   samples = {2^100, -2^63, 1/3, 1 + 2 I, N[Pi, 40], "\[Euro] \[Alpha]", foo[bar, {1, 2}],
     <|"a" -> {1, 2.5}, 3 -> qq :> rr|>, ByteArray[Range[0, 255]],

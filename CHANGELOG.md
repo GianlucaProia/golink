@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1 — 2026-12
+
+Demo program only.
+
+- New demo function `Mandelbrot`: escape-time values of the Mandelbrot set,
+  computed in parallel by one goroutine per core, interruptible. An example of
+  a loop-heavy computation that suits Go.
+
 ## 0.4.0 — 2026-12
 
 Documentation of Go functions, visible in the Wolfram Language.

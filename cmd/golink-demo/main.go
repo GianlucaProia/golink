@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/GianlucaProia/golink"
@@ -154,6 +156,54 @@ func Countdown(ctx context.Context, emit golink.Emitter, n int, period float64) 
 	return nil
 }
 
+// Mandelbrot computes the escape time of every point of a width×height grid
+// over [xmin, xmax]×[ymin, ymax], in parallel on all the cores: the rows are
+// handed out to one goroutine per core. The value of a point is a smooth
+// iteration count, 0 inside the set. The call can be aborted.
+func Mandelbrot(ctx context.Context, xmin, xmax, ymin, ymax float64, width, height, maxIter int) ([][]float64, error) {
+	if width < 1 || height < 1 || maxIter < 1 {
+		return nil, errors.New("width, height and maxIter must be positive")
+	}
+	img := make([][]float64, height)
+	rows := make(chan int)
+	var wg sync.WaitGroup
+	for w := 0; w < runtime.NumCPU(); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range rows {
+				img[j] = mandelbrotRow(ymax-(ymax-ymin)*float64(j)/float64(max(height-1, 1)), xmin, xmax, width, maxIter)
+			}
+		}()
+	}
+	var err error
+	for j := 0; j < height; j++ {
+		if err = ctx.Err(); err != nil {
+			break
+		}
+		rows <- j
+	}
+	close(rows)
+	wg.Wait()
+	return img, err
+}
+
+func mandelbrotRow(y, xmin, xmax float64, width, maxIter int) []float64 {
+	row := make([]float64, width)
+	for i := range row {
+		cx := xmin + (xmax-xmin)*float64(i)/float64(max(width-1, 1))
+		zx, zy := 0.0, 0.0
+		n := 0
+		for ; n < maxIter && zx*zx+zy*zy <= 256; n++ {
+			zx, zy = zx*zx-zy*zy+cx, 2*zx*zy+y
+		}
+		if n < maxIter { // smooth count: no bands between the iterations
+			row[i] = float64(n) + 1 - math.Log2(math.Log2(zx*zx+zy*zy)/2)
+		}
+	}
+	return row
+}
+
 func main() {
 	golink.Export("Add", Add,
 		golink.Doc("Adds two numbers."),
@@ -184,6 +234,9 @@ func main() {
 	golink.Export("BusyWork", BusyWork,
 		golink.Doc("Simulates a computation lasting the given number of seconds; Abort Evaluation and time limits really stop it in Go."),
 		golink.Args("seconds"))
+	golink.Export("Mandelbrot", Mandelbrot,
+		golink.Doc("Smooth escape-time values of the Mandelbrot set on a width\u00d7height grid, computed in parallel by one goroutine per core. 0 inside the set. Can be aborted."),
+		golink.Args("xmin", "xmax", "ymin", "ymax", "width", "height", "maxIter"))
 	golink.Export("Sensor", Sensor,
 		golink.Doc("Simulates a plant sensor read every period seconds: each value is <|\"t\", \"Temperature\", \"Pressure\"|>. Runs until GoStreamStop."),
 		golink.Args("period"))
