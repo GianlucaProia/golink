@@ -39,15 +39,15 @@ GoLink provides:
 - **Pure Go, no dependencies**: no cgo, no Wolfram libraries, one static
   executable per platform.
 
-Status: version 0.3.1, tested with Mathematica 12.1.1 on Windows 64-bit.
+Status: version 0.4.0, tested with Mathematica 12.1.1 on Windows 64-bit.
 Other versions and platforms are expected to work but have not been tested yet.
 
 ## Install
 
-1. Download `GoLink-0.3.1.paclet` from the
+1. Download `GoLink-0.4.0.paclet` from the
    [releases page](https://github.com/GianlucaProia/golink/releases) and install it once:
    ```wolfram
-   PacletInstall["path/to/GoLink-0.3.1.paclet"]
+   PacletInstall["path/to/GoLink-0.4.0.paclet"]
    ```
 2. Load it and try the bundled demo program:
    ```wolfram
@@ -114,6 +114,30 @@ Allowed shapes:
 | `func(ctx context.Context, args...) ...` | `Name[args...]`, interruptible |
 | `func(args..., rest ...T) ...` | `Name[args..., r1, r2, ...]` |
 | `func(ctx context.Context, emit golink.Emitter, args...) error` | `Name[args...]` returns a `GoStreamObject` |
+
+### Documenting functions
+
+Go keeps neither comments nor parameter names in the compiled program, so
+`Export` takes them as options:
+
+```go
+golink.Export("Sensor", Sensor,
+    golink.Doc("Simulates a plant sensor read every period seconds."),
+    golink.Args("period"))
+```
+
+`?Sensor` in the Wolfram Language then shows
+
+```
+Sensor[period float64] → error   (Go stream: returns a GoStreamObject)
+Simulates a plant sensor read every period seconds.
+```
+
+`GoFunctions[link]` lists the descriptions too, and conversion errors name the
+argument (`argument period of Sensor: ...`). `Args` names only the arguments the
+caller passes, not the `context.Context` and the `Emitter`; for a variadic
+function the last name stands for all the remaining values. Both options are
+optional, and `Export` panics at startup if the number of names is wrong.
 
 ### Type conversion
 
@@ -256,7 +280,7 @@ Changes to `paclet/GoLink/Kernel/GoLink.wl` alone need no rebuild of the demo.
    `paclet/GoLink/Kernel/GoLink.wl` and `CHANGELOG.md`; commit and push.
 2. Build and test the `.paclet` as above (locally, or from the CI artifact of
    that commit) and check that all tests pass.
-3. Tag the commit: `git tag v0.3.1` and `git push origin v0.3.1`. The Release
+3. Tag the commit: `git tag v0.4.0` and `git push origin v0.4.0`. The Release
    workflow runs the tests again and creates the GitHub release.
 4. Attach `GoLink-<version>.paclet` to the release.
 

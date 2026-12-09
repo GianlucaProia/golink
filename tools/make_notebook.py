@@ -12,6 +12,7 @@ cells = [
 
  ("Section", "Calling Go functions"),
  ("Input", "Add[2, 3]"),
+ ("Text", "Every symbol has a usage message with the argument names, the Go types and a description, written in the Go program with golink.Doc and golink.Args."),
  ("Input", "?Add"),
  ("Input", 'Greet["Wolfram"]'),
  ("Text", "Structs come back as associations; lists of numbers travel as packed arrays."),
@@ -72,7 +73,9 @@ func Sensor(ctx context.Context, emit golink.Emitter, period float64) error { /*
 func main() {
     golink.Export("Add", Add)
     golink.Export("Simulate", Simulate)
-    golink.Export("Sensor", Sensor)
+    golink.Export("Sensor", Sensor,
+        golink.Doc("Reads the sensor every period seconds."), // shown by ?Sensor
+        golink.Args("period"))
     golink.Run()
 }'''),
 

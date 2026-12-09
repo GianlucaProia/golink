@@ -29,6 +29,7 @@ import (
 	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,14 +37,33 @@ import (
 )
 
 // Version of the GoLink protocol.
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 type function struct {
 	name   string
 	fn     reflect.Value
 	typ    reflect.Type
-	hasCtx bool // first parameter is a context.Context
-	stream bool // second parameter is an Emitter: a stream function
+	hasCtx bool     // first parameter is a context.Context
+	stream bool     // second parameter is an Emitter: a stream function
+	doc    string   // description shown in the Wolfram Language (Doc)
+	args   []string // names of the caller-supplied parameters (Args), or nil
+}
+
+// An Option adds information to a function registered with Export.
+type Option func(*function)
+
+// Doc sets the description of the function. The Wolfram Language shows it in
+// the usage message of the function's symbol (?Name) and in GoFunctions.
+func Doc(text string) Option {
+	return func(f *function) { f.doc = text }
+}
+
+// Args names the parameters the Wolfram Language caller supplies, in order:
+// not the context.Context and the Emitter, which GoLink provides. The names
+// appear in the usage message (Sensor[period float64]) and in error messages.
+// Export panics if their number does not match the parameters.
+func Args(names ...string) Option {
+	return func(f *function) { f.args = names }
 }
 
 // Emitter sends one value of a stream to the Wolfram Language side. It
@@ -71,7 +91,13 @@ var (
 //
 // It runs until it returns or ctx is cancelled (GoStreamStop), and every call
 // of emit delivers a value to the Wolfram Language side asynchronously.
-func Export(name string, fn any) {
+//
+// Options document the function for the Wolfram Language user:
+//
+//	golink.Export("Sensor", Sensor,
+//		golink.Doc("Simulates a plant sensor read every period seconds."),
+//		golink.Args("period"))
+func Export(name string, fn any, opts ...Option) {
 	v := reflect.ValueOf(fn)
 	t := v.Type()
 	if t.Kind() != reflect.Func {
@@ -92,6 +118,21 @@ func Export(name string, fn any) {
 	if !f.hasCtx && t.NumIn() > 0 && t.In(0) == emitterType {
 		panic(fmt.Sprintf("golink.Export(%q): a stream function needs context.Context as first parameter", name))
 	}
+	for _, o := range opts {
+		if o != nil {
+			o(f)
+		}
+	}
+	if f.args != nil {
+		if n := t.NumIn() - f.first(); len(f.args) != n {
+			panic(fmt.Sprintf("golink.Export(%q): Args gives %d names for %d parameters", name, len(f.args), n))
+		}
+		for i, a := range f.args {
+			if a == "" {
+				panic(fmt.Sprintf("golink.Export(%q): Args: name %d is empty", name, i+1))
+			}
+		}
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	functions[name] = f
@@ -99,6 +140,46 @@ func Export(name string, fn any) {
 
 // ---------------------------------------------------------------------------
 // Calling
+
+// first is the index of the first parameter filled from the caller's arguments.
+func (f *function) first() int {
+	switch {
+	case f.stream:
+		return 2
+	case f.hasCtx:
+		return 1
+	}
+	return 0
+}
+
+// argName names the caller's argument i (0-based) in error messages.
+func (f *function) argName(i int) string {
+	if f.args == nil {
+		return strconv.Itoa(i + 1)
+	}
+	if i >= len(f.args) { // further values of a variadic parameter
+		i = len(f.args) - 1
+	}
+	return f.args[i]
+}
+
+// signature is the call form shown to the Wolfram Language user, such as
+// "Sensor[period float64]" or "TallyWords[...string]".
+func (f *function) signature() string {
+	t := f.typ
+	var parts []string
+	for i := f.first(); i < t.NumIn(); i++ {
+		s := t.In(i).String()
+		if t.IsVariadic() && i == t.NumIn()-1 {
+			s = "..." + t.In(i).Elem().String()
+		}
+		if f.args != nil {
+			s = f.args[i-f.first()] + " " + s
+		}
+		parts = append(parts, s)
+	}
+	return f.name + "[" + strings.Join(parts, ", ") + "]"
+}
 
 func (f *function) call(ctx context.Context, args []wxf.Expr) (result wxf.Expr, err error) {
 	return f.callWith(ctx, nil, args)
@@ -112,20 +193,14 @@ func (f *function) callWith(ctx context.Context, emit Emitter, args []wxf.Expr) 
 		}
 	}()
 	t := f.typ
-	first := 0 // index of the first parameter filled from args
-	if f.hasCtx {
-		first = 1
-	}
-	if f.stream {
-		first = 2
-	}
+	first := f.first()
 	n := t.NumIn() - first // parameters supplied by the caller
 	if t.IsVariadic() {
 		if len(args) < n-1 {
-			return nil, fmt.Errorf("%s expects at least %d arguments, got %d", f.name, n-1, len(args))
+			return nil, fmt.Errorf("%s expects at least %d arguments, got %d: %s", f.name, n-1, len(args), f.signature())
 		}
 	} else if len(args) != n {
-		return nil, fmt.Errorf("%s expects %d arguments, got %d", f.name, n, len(args))
+		return nil, fmt.Errorf("%s expects %d arguments, got %d: %s", f.name, n, len(args), f.signature())
 	}
 	in := make([]reflect.Value, 0, first+len(args))
 	if f.hasCtx {
@@ -143,7 +218,7 @@ func (f *function) callWith(ctx context.Context, emit Emitter, args []wxf.Expr) 
 		}
 		p := reflect.New(pt)
 		if err := wxf.Unmarshal(a, p.Interface()); err != nil {
-			return nil, fmt.Errorf("argument %d of %s: %v", i+1, f.name, err)
+			return nil, fmt.Errorf("argument %s of %s: %v", f.argName(i), f.name, err)
 		}
 		in = append(in, p.Elem())
 	}
@@ -544,15 +619,16 @@ func describe() wxf.Expr {
 		f := functions[n]
 		t := f.typ
 		var ins []wxf.Expr
-		for i := 0; i < t.NumIn(); i++ {
-			if (i == 0 && f.hasCtx) || (i == 1 && f.stream) {
-				continue
-			}
+		for i := f.first(); i < t.NumIn(); i++ {
 			s := t.In(i).String()
 			if t.IsVariadic() && i == t.NumIn()-1 {
 				s = "..." + t.In(i).Elem().String()
 			}
 			ins = append(ins, wxf.String(s))
+		}
+		names := make([]wxf.Expr, len(f.args))
+		for i, a := range f.args {
+			names[i] = wxf.String(a)
 		}
 		outs := make([]wxf.Expr, t.NumOut())
 		for i := range outs {
@@ -564,6 +640,8 @@ func describe() wxf.Expr {
 			{Key: wxf.String("Results"), Value: wxf.List(outs...)},
 			{Key: wxf.String("Cancellable"), Value: boolSym(f.hasCtx)},
 			{Key: wxf.String("Stream"), Value: boolSym(f.stream)},
+			{Key: wxf.String("ArgumentNames"), Value: wxf.List(names...)},
+			{Key: wxf.String("Description"), Value: wxf.String(f.doc)},
 		})
 	}
 	return wxf.List(list...)

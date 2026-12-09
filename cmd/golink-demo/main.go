@@ -155,17 +155,40 @@ func Countdown(ctx context.Context, emit golink.Emitter, n int, period float64) 
 }
 
 func main() {
-	golink.Export("Add", Add)
-	golink.Export("Greet", Greet)
-	golink.Export("Stats", Stats)
-	golink.Export("Matrix", Matrix)
-	golink.Export("SafeDivide", SafeDivide)
-	golink.Export("Panic", Panic)
-	golink.Export("Mirror", Mirror)
-	golink.Export("TallyWords", TallyWords)
-	golink.Export("SleepFor", SleepFor)
-	golink.Export("BusyWork", BusyWork)
-	golink.Export("Sensor", Sensor)
-	golink.Export("Countdown", Countdown)
+	golink.Export("Add", Add,
+		golink.Doc("Adds two numbers."),
+		golink.Args("a", "b"))
+	golink.Export("Greet", Greet,
+		golink.Doc("Returns a greeting for name."),
+		golink.Args("name"))
+	golink.Export("Stats", Stats,
+		golink.Doc("Count, mean, minimum and maximum of a list of numbers, as an Association. An empty list gives a Failure."),
+		golink.Args("xs"))
+	golink.Export("Matrix", Matrix,
+		golink.Doc("An n\u00d7n matrix with entries i + j/10, returned as a packed array."),
+		golink.Args("n"))
+	golink.Export("SafeDivide", SafeDivide,
+		golink.Doc("Divides a by b; division by zero gives a Failure."),
+		golink.Args("a", "b"))
+	golink.Export("Panic", Panic,
+		golink.Doc("Panics on purpose: GoLink turns the panic into a Failure and the program keeps running."))
+	golink.Export("Mirror", Mirror,
+		golink.Doc("Returns any expression unchanged, after a round trip through Go."),
+		golink.Args("expr"))
+	golink.Export("TallyWords", TallyWords,
+		golink.Doc("Counts the words given as arguments, ignoring case, and returns an Association."),
+		golink.Args("words"))
+	golink.Export("SleepFor", SleepFor,
+		golink.Doc("Waits the given number of seconds. It cannot be interrupted: an abort returns at once and Go finishes in the background."),
+		golink.Args("seconds"))
+	golink.Export("BusyWork", BusyWork,
+		golink.Doc("Simulates a computation lasting the given number of seconds; Abort Evaluation and time limits really stop it in Go."),
+		golink.Args("seconds"))
+	golink.Export("Sensor", Sensor,
+		golink.Doc("Simulates a plant sensor read every period seconds: each value is <|\"t\", \"Temperature\", \"Pressure\"|>. Runs until GoStreamStop."),
+		golink.Args("period"))
+	golink.Export("Countdown", Countdown,
+		golink.Doc("Emits n, n-1, ..., 1, one value every period seconds, then ends."),
+		golink.Args("n", "period"))
 	golink.Run()
 }

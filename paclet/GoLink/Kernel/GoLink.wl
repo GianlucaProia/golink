@@ -9,7 +9,7 @@ BeginPackage["GoLink`"];
 $GoLinkVersion::usage = "$GoLinkVersion is the version of the GoLink paclet.";
 GoLinkStart::usage = "GoLinkStart[\"program\"] starts a Go program built with golink, defines a Wolfram Language symbol for each exported function and returns a GoLinkObject.";
 GoCall::usage = "GoCall[link, \"Function\", arg1, arg2, ...] calls an exported Go function. A final argument TimeConstraint -> t limits the call to t seconds.";
-GoFunctions::usage = "GoFunctions[link] lists the exported Go functions with their argument and result types.";
+GoFunctions::usage = "GoFunctions[link] lists the exported Go functions with their description, argument names and types, and result types.";
 GoLinkStop::usage = "GoLinkStop[link] closes the link, ends the Go program and removes the symbols it defined.";
 GoLinkObject::usage = "GoLinkObject[...] represents a running, linked Go program.";
 GoLinks::usage = "GoLinks[] returns the active Go links.";
@@ -31,7 +31,7 @@ GoLinkDemoExecutable::nodemo = "No demo program for this platform (`1`).";
 
 Begin["`Private`"];
 
-$GoLinkVersion = "0.3.1";
+$GoLinkVersion = "0.4.0";
 $packageDirectory = DirectoryName[$InputFileName];
 
 $links = <||>;       (* link key -> GoLinkObject *)
@@ -108,11 +108,19 @@ defineSymbols[link_GoLinkObject, ctx_String] := Module[{fs = functionList[link],
   Scan[Message[GoLinkStart::shadow, #, ctx <> #] &, shadowed];
   ];
 
-usageText[f_] := f["Name"] <> "[" <> StringRiffle[f["Arguments"], ", "] <> "] \[RightArrow] " <>
-   StringRiffle[f["Results"], ", "] <> "   (" <>
+(* Usage message from the function's description: names and types of the
+   arguments (Sensor[period float64]), results, kind and the Doc text.
+   Programs built with GoLink before 0.4.0 send no names and no description. *)
+usageText[f_] := Module[{types = f["Arguments"], names = Lookup[f, "ArgumentNames", {}],
+    doc = Lookup[f, "Description", ""]},
+  f["Name"] <> "[" <>
+   StringRiffle[If[Length[names] == Length[types] && names =!= {},
+     MapThread[#1 <> " " <> #2 &, {names, types}], types], ", "] <>
+   "] \[RightArrow] " <> StringRiffle[f["Results"], ", "] <> "   (" <>
    Which[TrueQ[f["Stream"]], "Go stream: returns a GoStreamObject",
     TrueQ[f["Cancellable"]], "Go function, interruptible",
-    True, "Go function"] <> ")";
+    True, "Go function"] <> ")" <>
+   If[StringQ[doc] && doc =!= "", "\n" <> doc, ""]];
 
 (* ---- sending and receiving one message ---- *)
 
@@ -292,7 +300,7 @@ functionList[link_GoLinkObject] := Module[{resp = request[link, <|"op" -> "list"
   If[AssociationQ[resp] && TrueQ[resp["ok"]], resp["result"], $Failed]];
 
 GoFunctions[link_GoLinkObject] := With[{fs = functionList[link]},
-  If[ListQ[fs], Dataset[fs], fs]];
+  If[ListQ[fs], Dataset[Join[KeyTake[#, {"Name", "Description"}], #] & /@ fs], fs]];
 
 GoLinks[] := Values[$links];
 

@@ -133,6 +133,8 @@ func init() {
 		}
 	})
 	Export("ctxjoin", func(ctx context.Context, xs ...string) int { return len(xs) })
+	Export("scale", func(x, factor float64) float64 { return x * factor },
+		Doc("Multiplies x by factor."), Args("x", "factor"))
 	Export("ticks", func(ctx context.Context, emit Emitter, n int) error {
 		for i := 0; n == 0 || i < n; i++ {
 			if err := emit(i); err != nil {
@@ -141,7 +143,7 @@ func init() {
 			time.Sleep(5 * time.Millisecond)
 		}
 		return nil
-	})
+	}, Args("n"))
 }
 
 func TestCalls(t *testing.T) {
@@ -151,7 +153,7 @@ func TestCalls(t *testing.T) {
 		want string
 	}{
 		{req("call", 1, "add", wxf.Integer(2), wxf.Real(0.5)), true, "2.5"},
-		{req("call", 2, "add", wxf.Integer(2)), false, `"add expects 2 arguments, got 1"`},
+		{req("call", 2, "add", wxf.Integer(2)), false, `"add expects 2 arguments, got 1: add[float64, float64]"`},
 		{req("call", 3, "add", wxf.String("a"), wxf.Integer(1)), false, ""},
 		{req("call", 4, "fail"), false, `"nope"`},
 		{req("call", 5, "boom"), false, `"panic in boom: x"`},
@@ -161,6 +163,8 @@ func TestCalls(t *testing.T) {
 		{req("ping", 9, ""), true, `"` + Version + `"`},
 		{req("call", 10, "ctxjoin", wxf.String("a"), wxf.String("b")), true, "2"},
 		{req("call", 11, "wait", wxf.Real(0.01)), true, `"done"`},
+		{req("call", 12, "scale", wxf.Integer(2)), false, `"scale expects 2 arguments, got 1: scale[x float64, factor float64]"`},
+		{req("call", 13, "scale", wxf.Integer(2), wxf.String("big")), false, ""},
 		{[]byte("garbage"), false, ""},
 	}
 	for i, c := range cases {
@@ -208,8 +212,59 @@ func TestQuitAndDescribe(t *testing.T) {
 		t.Fatal(got)
 	}
 	// wait takes (ctx, float64): only float64 is listed
-	if want := `<|"Name" -> "wait", "Arguments" -> {"float64"}, "Results" -> {"string", "error"}, "Cancellable" -> True, "Stream" -> False|>`; !contains(got.val, want) {
-		t.Errorf("describe missing %s\n in %s", want, got.val)
+	for _, want := range []string{
+		`<|"Name" -> "wait", "Arguments" -> {"float64"}, "Results" -> {"string", "error"}, "Cancellable" -> True, "Stream" -> False, "ArgumentNames" -> {}, "Description" -> ""|>`,
+		`<|"Name" -> "scale", "Arguments" -> {"float64", "float64"}, "Results" -> {"float64"}, "Cancellable" -> False, "Stream" -> False, "ArgumentNames" -> {"x", "factor"}, "Description" -> "Multiplies x by factor."|>`,
+	} {
+		if !contains(got.val, want) {
+			t.Errorf("describe missing %s\n in %s", want, got.val)
+		}
+	}
+}
+
+func TestNamedArgumentError(t *testing.T) {
+	got := run(t, req("call", 1, "scale", wxf.Integer(2), wxf.String("big")))[0]
+	if got.ok || !contains(got.val, "argument factor of scale") {
+		t.Errorf("got %+v", got)
+	}
+	got = run(t, req("call", 2, "add", wxf.Integer(2), wxf.String("big")))[0]
+	if got.ok || !contains(got.val, "argument 2 of add") {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestSignature(t *testing.T) {
+	for name, want := range map[string]string{
+		"add":     "add[float64, float64]",
+		"join":    "join[string, ...string]",
+		"ctxjoin": "ctxjoin[...string]",
+		"ticks":   "ticks[n int]",
+		"scale":   "scale[x float64, factor float64]",
+	} {
+		if got := functions[name].signature(); got != want {
+			t.Errorf("%s: got %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestExportArgsMismatch(t *testing.T) {
+	for _, c := range []struct {
+		fn   any
+		opts []Option
+	}{
+		{func(a, b int) int { return a + b }, []Option{Args("a")}},
+		{func(a int) int { return a }, []Option{Args("a", "b")}},
+		{func(ctx context.Context, emit Emitter, n int) error { return nil }, []Option{Args("ctx", "emit", "n")}},
+		{func(a int) int { return a }, []Option{Args("")}},
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("Export with %d names for %v did not panic", len(c.opts), c.fn)
+				}
+			}()
+			Export("bad", c.fn, c.opts...)
+		}()
 	}
 }
 

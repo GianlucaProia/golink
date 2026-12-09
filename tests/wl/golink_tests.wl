@@ -35,6 +35,12 @@ runTests[transport_] := Module[{link, x, t, s, d, st, samples, big},
    Select[Normal[GoFunctions[link]][[All, "Name"]], Names["System`" <> #] =!= {} &] === {}];
   check["Add[2, 3]", call["Add[2, 3]"] === 5.];
   check["usage shows the Go signature", StringContainsQ[call["MessageName[Add, \"usage\"]"], "float64"]];
+  check["usage shows argument names and description",
+   With[{u = call["MessageName[Sensor, \"usage\"]"]},
+    StringContainsQ[u, "Sensor[period float64]"] && StringContainsQ[u, "Simulates a plant sensor"]]];
+  check["GoFunctions shows the description",
+   Take[Keys[First[Normal[GoFunctions[link]]]], 2] === {"Name", "Description"} &&
+    First[Normal[GoFunctions[link]]]["Description"] === "Adds two numbers."];
   check["Greet with non-ASCII text", call["Greet[\"Niccol\\[OGrave]\"]"] === "Hello Niccol\[OGrave], greetings from Go!"];
   check["Stats -> Association", call["Stats[N[Range[10]]]"] === <|"N" -> 10, "Mean" -> 5.5, "Min" -> 1., "Max" -> 10.|>];
   x = call["Matrix[3]"];
@@ -50,7 +56,8 @@ runTests[transport_] := Module[{link, x, t, s, d, st, samples, big},
   (* errors *)
   check["Go error -> Failure", FailureQ[call["SafeDivide[1, 0]"]]];
   check["panic -> Failure", FailureQ[call["Panic[]"]]];
-  check["wrong argument type -> Failure", FailureQ[call["Add[\"one\", 1]"]]];
+  check["wrong argument type -> Failure naming the argument",
+   With[{x = call["Add[\"one\", 1]"]}, FailureQ[x] && StringContainsQ[x["Message"], "argument a of Add"]]];
   check["unknown function -> Failure", FailureQ[GoCall[link, "NoSuchFunction"]]];
   check["link still works", call["Add[1, 1]"] === 2.];
 

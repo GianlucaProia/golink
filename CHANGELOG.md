@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0 — 2026-12
+
+Documentation of Go functions, visible in the Wolfram Language.
+
+- `golink.Export` takes options: `golink.Doc(text)` sets a description and
+  `golink.Args(names...)` names the arguments.
+- Usage messages of the automatic symbols show argument names, Go types and the
+  description: `?Sensor` gives `Sensor[period float64] → error` followed by the text.
+- `GoFunctions` shows the description next to the name, and the argument names.
+- Error messages name the argument (`argument b of Add: ...`); a wrong number of
+  arguments also shows the expected call form.
+- Protocol 0.3.0: the function list carries `ArgumentNames` and `Description`.
+  Compatible both ways: older paclets ignore the new fields, and programs built
+  with older versions of the Go package show the usage as before.
+- Every function of the demo program is documented.
+
 ## 0.3.1 — 2026-12
 
 Tooling only; no change to the Go package or to the paclet functions.
