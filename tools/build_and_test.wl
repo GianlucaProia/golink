@@ -71,4 +71,7 @@ Module[{dir, root, pacletDir, testFile, outDir, info, version, demo, archive, in
 
   Get[testFile];
   If[! TrueQ[$Notebooks], Exit[If[nFail === 0 && nPass > 0, 0, 1]]]];
+ (* from a terminal, end with an explicit exit code: without it wolframscript
+    12.1 on Windows returns a nonzero code even when everything worked *)
+ If[! TrueQ[$Notebooks], Exit[0]];
  ]
