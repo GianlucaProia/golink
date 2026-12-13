@@ -13,7 +13,7 @@ check[name_, test_] := Module[{r = Quiet[Check[TrueQ[test], False]]},
    If[r, nPass++, nFail++];
    log[If[r, "PASS  ", "FAIL  "] <> name]; r];
 SetAttributes[check, HoldRest];
-ms[t_] := ToString[NumberForm[1000 t, 3]] <> " ms";
+ms[t_] := Quiet[ToString[NumberForm[1000 t, 3]]] <> " ms";
 call[s_String] := ToExpression[s];   (* demo symbols exist only after GoLinkStart *)
 
 log["Mathematica " <> $Version];

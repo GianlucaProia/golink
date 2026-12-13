@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+Development tools only; the paclet does not change.
+
+- `Makefile` with `make` (demo and paclet), `make test`, `make test-go`,
+  `make test-wl`, `make cover`, `make fmt`, `make quality`, `make security`
+  and `make clean`. The recipes call Go and `wolframscript` directly, so they
+  work with cmd.exe on Windows as well as with sh.
+- `tools/dev`: gofmt check, coverage badge, Wolfram tests badge, clean.
+- `tools/build_and_test.wl` runs from a terminal with `wolframscript`, with an
+  exit code for the test result and a `paclet` argument to build the archive only.
+- Coverage and Wolfram tests badges in `.github/badges`, plus CI, release, Go
+  reference, Go version, Mathematica version and license badges in the README.
+- `.gitattributes` keeps Unix line endings; VS Code recommends the Go and
+  Wolfram Language extensions.
+- CI and release workflows use the latest Go release (`stable`) instead of
+  Go 1.24, which no longer receives security fixes; the tests also run once
+  with Go 1.24, the minimum version in `go.mod`.
+- Findings of staticcheck and gosec reviewed: none was a bug. The two's
+  complement conversions of the WXF codec are collected in `wxf/bits.go`, and
+  every intentional case carries a `#nosec` or `lint:ignore` comment with its
+  reason. A test of unexported struct fields now really checks them.
+
 ## 0.4.1 — 2026-12
 
 Demo program only.

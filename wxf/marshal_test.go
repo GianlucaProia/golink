@@ -41,7 +41,7 @@ func TestMarshalShapes(t *testing.T) {
 		{[][]float64{{1, 2}, {3}}, "{{1., 2.}, {3.}}"},
 		{[]any{1, "a", true}, `{1, "a", True}`},
 		{map[string]int{"b": 2, "a": 1}, `<|"a" -> 1, "b" -> 2|>`},
-		{point{X: 1, Y: 2}, `<|"X" -> 1., "Y" -> 2.|>`},
+		{point{X: 1, Y: 2, skip: 7}, `<|"X" -> 1., "Y" -> 2.|>`}, // unexported field left out
 		{complex(1, -2), "Complex[1., -2.]"},
 		{big.NewInt(42), "42"},
 		{errors.New("boom"), `Failure["GoError", <|"Message" -> "boom"|>]`},

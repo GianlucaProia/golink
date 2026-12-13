@@ -8,9 +8,19 @@
    - the folder of GoLink-<version>-paclet-folder.zip (from GitHub Actions):
      uses GoLink/ and golink_tests.wl next to this file.
 
-   Run it in a fresh kernel (Evaluation > Quit Kernel first). *)
+   Run it in a fresh kernel (Evaluation > Quit Kernel first), or from a terminal:
 
-Module[{dir, root, pacletDir, testFile, outDir, info, version, demo, archive, installed},
+     wolframscript -file tools/build_and_test.wl           build, install and test
+     wolframscript -file tools/build_and_test.wl paclet    only build the .paclet
+
+   From a terminal the exit code is 0 when all the tests pass and 1 otherwise
+   (make test-wl and make paclet use this). *)
+
+Module[{dir, root, pacletDir, testFile, outDir, info, version, demo, archive, installed,
+  pacletOnly, fail},
+ (* in a notebook stop the evaluation, from a terminal exit with code 1 *)
+ fail[msg__] := (Print[msg]; If[TrueQ[$Notebooks], Abort[], Exit[1]]);
+ pacletOnly = MemberQ[Rest[Append[$ScriptCommandLine, ""]], "paclet"];
  dir = If[StringQ[$InputFileName] && $InputFileName =!= "",
    DirectoryName[$InputFileName], NotebookDirectory[]];
 
@@ -26,27 +36,24 @@ Module[{dir, root, pacletDir, testFile, outDir, info, version, demo, archive, in
   testFile = FileNameJoin[{root, "tests", "wl", "golink_tests.wl"}];
   outDir = FileNameJoin[{root, "dist"}],
   True,
-  Print["Cannot find the GoLink paclet folder. Run this file either from tools/ in the ",
-   "repository or from the folder of GoLink-<version>-paclet-folder.zip."];
-  Abort[]];
+  fail["Cannot find the GoLink paclet folder. Run this file either from tools/ in the ",
+   "repository or from the folder of GoLink-<version>-paclet-folder.zip."]];
 
  (* 2. a fresh kernel? *)
  If[MemberQ[$Packages, "GoLink`"],
-  Print["GoLink is already loaded in this kernel: quit the kernel (Evaluation > Quit Kernel) ",
-   "and run this file again."];
-  Abort[]];
+  fail["GoLink is already loaded in this kernel: quit the kernel (Evaluation > Quit Kernel) ",
+   "and run this file again."]];
 
  (* 3. version and demo program *)
  info = Get[FileNameJoin[{pacletDir, "PacletInfo.m"}]];
- version = Association[List @@ info]["Version"];
+ version = First[Cases[List @@ info, (k_ -> v_String) /; ToString[k] === "Version" :> v], "?"];
  demo = FileNameJoin[{pacletDir, "Resources", "bin", $SystemID,
     If[StringStartsQ[$SystemID, "Windows"], "golink-demo.exe", "golink-demo"]}];
  If[! FileExistsQ[demo],
-  Print["The demo program for ", $SystemID, " is missing:\n  ", demo, "\n",
-   "In the repository, build it first with:  go run ./tools/builddemo\n",
+  fail["The demo program for ", $SystemID, " is missing:\n  ", demo, "\n",
+   "In the repository, build it first with:  make demo  (or go run ./tools/builddemo)\n",
    "Without Go, download GoLink-paclet-folder from the latest run of the CI workflow ",
-   "(GitHub > Actions > CI > Artifacts) and run build_and_test.wl from there."];
-  Abort[]];
+   "(GitHub > Actions > CI > Artifacts) and run build_and_test.wl from there."]];
  Print["GoLink ", version, " from ", pacletDir];
 
  (* 4. archive, install, test *)
@@ -54,13 +61,14 @@ Module[{dir, root, pacletDir, testFile, outDir, info, version, demo, archive, in
  archive = If[Names["System`CreatePacletArchive"] =!= {},
    CreatePacletArchive[pacletDir, outDir],
    PacletManager`PackPaclet[pacletDir, outDir]];
- If[! StringQ[archive] || ! FileExistsQ[archive], Print["Could not create the paclet archive."]; Abort[]];
+ If[! StringQ[archive] || ! FileExistsQ[archive], fail["Could not create the paclet archive."]];
  Print["Archive: ", archive];
+ If[! pacletOnly,
+  Quiet[PacletUninstall["GoLink"]];
+  installed = Quiet[PacletInstall[archive, ForceVersionInstall -> True]];
+  If[Head[installed] =!= PacletObject, installed = PacletInstall[archive]];
+  Print["Installed: ", installed];
 
- Quiet[PacletUninstall["GoLink"]];
- installed = Quiet[PacletInstall[archive, ForceVersionInstall -> True]];
- If[Head[installed] =!= PacletObject, installed = PacletInstall[archive]];
- Print["Installed: ", installed];
-
- Get[testFile];
+  Get[testFile];
+  If[! TrueQ[$Notebooks], Exit[If[nFail === 0 && nPass > 0, 0, 1]]]];
  ]

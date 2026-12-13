@@ -144,25 +144,25 @@ func (d *decoder) expr(depth int) (Expr, error) {
 	switch tok {
 	case tokInt8:
 		c, err := d.byte()
-		return Integer(int8(c)), err
+		return Integer(fromInt8(c)), err
 	case tokInt16:
 		s, err := d.take(2)
 		if err != nil {
 			return nil, err
 		}
-		return Integer(int16(binary.LittleEndian.Uint16(s))), nil
+		return Integer(fromInt16(binary.LittleEndian.Uint16(s))), nil
 	case tokInt32:
 		s, err := d.take(4)
 		if err != nil {
 			return nil, err
 		}
-		return Integer(int32(binary.LittleEndian.Uint32(s))), nil
+		return Integer(fromInt32(binary.LittleEndian.Uint32(s))), nil
 	case tokInt64:
 		s, err := d.take(8)
 		if err != nil {
 			return nil, err
 		}
-		return Integer(int64(binary.LittleEndian.Uint64(s))), nil
+		return Integer(fromInt64(binary.LittleEndian.Uint64(s))), nil
 	case tokReal64:
 		s, err := d.take(8)
 		if err != nil {

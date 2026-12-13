@@ -214,7 +214,7 @@ func packSlice(v reflect.Value) *Array {
 				if w.Uint() > math.MaxInt64 {
 					return false
 				}
-				ints = append(ints, int64(w.Uint()))
+				ints = append(ints, int64(w.Uint())) // #nosec G115 -- checked against MaxInt64 above
 			case w.CanFloat():
 				floats = append(floats, w.Float())
 			case w.CanComplex():

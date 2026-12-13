@@ -1,0 +1,6 @@
+# Keep Unix line endings in the repository and in every checkout, so that
+# gofmt, the golden test files and the scripts behave the same on Windows.
+* text=auto eol=lf
+*.svg text eol=lf
+*.png binary
+*.paclet binary

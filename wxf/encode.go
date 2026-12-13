@@ -66,13 +66,13 @@ func AppendVarint(b []byte, n uint64) []byte {
 func appendInteger(b []byte, v int64) []byte {
 	switch intType(v) {
 	case Integer8:
-		return append(b, tokInt8, byte(int8(v)))
+		return append(b, tokInt8, toInt8(v))
 	case Integer16:
-		return binary.LittleEndian.AppendUint16(append(b, tokInt16), uint16(int16(v)))
+		return binary.LittleEndian.AppendUint16(append(b, tokInt16), toInt16(v))
 	case Integer32:
-		return binary.LittleEndian.AppendUint32(append(b, tokInt32), uint32(int32(v)))
+		return binary.LittleEndian.AppendUint32(append(b, tokInt32), toInt32(v))
 	}
-	return binary.LittleEndian.AppendUint64(append(b, tokInt64), uint64(v))
+	return binary.LittleEndian.AppendUint64(append(b, tokInt64), toInt64(v))
 }
 
 func appendBytesTok(b []byte, tok byte, s []byte) []byte {
@@ -152,7 +152,7 @@ func appendExpr(b []byte, e Expr) ([]byte, error) {
 		b = append(b, byte(v.Type))
 		b = AppendVarint(b, uint64(len(v.Dims)))
 		for _, d := range v.Dims {
-			b = AppendVarint(b, uint64(d))
+			b = AppendVarint(b, uint64(d)) // #nosec G115 -- dimensions are never negative
 		}
 		return append(b, v.Data...), nil
 	case nil:

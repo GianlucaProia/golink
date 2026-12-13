@@ -1,5 +1,14 @@
 # GoLink
 
+[![CI](https://github.com/GianlucaProia/golink/actions/workflows/ci.yml/badge.svg)](https://github.com/GianlucaProia/golink/actions/workflows/ci.yml)
+[![Coverage](.github/badges/coverage.svg)](#development)
+[![Wolfram tests](.github/badges/wolfram-tests.svg)](#development)
+[![Release](https://img.shields.io/github/v/release/GianlucaProia/golink)](https://github.com/GianlucaProia/golink/releases/latest)
+[![Go Reference](https://pkg.go.dev/badge/github.com/GianlucaProia/golink.svg)](https://pkg.go.dev/github.com/GianlucaProia/golink)
+[![Go version](https://img.shields.io/github/go-mod/go-version/GianlucaProia/golink)](go.mod)
+[![Mathematica 12.1+](https://img.shields.io/badge/Mathematica-12.1%2B-dd1100)](#install)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 **Call Go functions from the Wolfram Language, in the style of J/Link.**
 
 You write ordinary Go functions, register them with one line, and call them
@@ -256,17 +265,44 @@ go test ./wxf -run=xxx -fuzz=FuzzDeserialize     # fuzzing of the decoder
 go run ./tools/builddemo                         # demo for all platforms into paclet/GoLink/Resources/bin
 ```
 
-### Trying a change
+### Development
 
-With Go installed, everything runs locally:
+You need [Go](https://go.dev/dl/) and GNU make; the Wolfram Language targets
+also need `wolframscript`, which comes with Mathematica and with the free
+Wolfram Engine. On Windows: `winget install GoLang.Go` and
+`winget install ezwinports.make`. In VS Code, the folder recommends the Go and
+Wolfram Language extensions.
 
-```
-go run ./tools/builddemo        # demo for all platforms into paclet/GoLink/Resources/bin
-```
+| Command | What it does |
+|---|---|
+| `make` | demo executables for all platforms and `dist/GoLink-<version>.paclet` |
+| `make demo` | only the demo executables, into `paclet/GoLink/Resources/bin` |
+| `make test` | `test-go` and `test-wl` |
+| `make test-go` | Go tests with coverage; updates the coverage badge |
+| `make test-wl` | builds, installs and tests the paclet with `wolframscript`; updates the Wolfram tests badge |
+| `make cover` | opens the coverage report of the last `make test-go` in the browser |
+| `make fmt` | formats the Go code |
+| `make quality` | gofmt check, `go vet` and [staticcheck](https://staticcheck.dev) |
+| `make security` | [govulncheck](https://go.dev/doc/security/vuln/) (known vulnerabilities in the code and its dependencies) and [gosec](https://github.com/securego/gosec) |
+| `make clean` | removes the build and test outputs |
 
-then, in a fresh Mathematica kernel, open `tools/build_and_test.wl` and run it:
-it makes `dist/GoLink-<version>.paclet`, installs it and runs the test suite
-(`tests/wl/golink_tests.wl`).
+`make help` lists them. Useful variables:
+
+- `WOLFRAMSCRIPT` when `wolframscript` is not on the PATH, or to choose a
+  version: `make test-wl WOLFRAMSCRIPT="C:/Program Files/Wolfram Research/WolframScript/wolframscript.exe"`;
+- `RACE=-race` to run the Go tests with the race detector, which needs a C
+  compiler (the CI always uses it).
+
+The two badges `coverage` and `Wolfram tests` are SVG files in
+`.github/badges`, written by `make test-go` and `make test-wl` on your computer:
+commit them together with the change they measure. The coverage counts the
+statements of the packages `golink` and `wxf` covered by the Go tests; the code
+that only the Wolfram Language tests exercise (for example the transports) is
+not counted.
+
+`tools/build_and_test.wl` also works without make: from a terminal with
+`wolframscript -file tools/build_and_test.wl` (add `paclet` to build the
+archive only), or in a fresh Mathematica kernel by opening and running it.
 
 Without Go, push the change: the CI workflow builds the demo and publishes the
 folder `GoLink-paclet-folder` as an artifact of the run (GitHub ▸ Actions ▸
@@ -278,14 +314,16 @@ Changes to `paclet/GoLink/Kernel/GoLink.wl` alone need no rebuild of the demo.
 
 1. Update the version in `paclet/GoLink/PacletInfo.m`, `$GoLinkVersion` in
    `paclet/GoLink/Kernel/GoLink.wl` and `CHANGELOG.md`; commit and push.
-2. Build and test the `.paclet` as above (locally, or from the CI artifact of
-   that commit) and check that all tests pass.
+2. Run `make quality`, `make test` and `make` (or test the CI artifact of that
+   commit) and check that all tests pass.
 3. Tag the commit: `git tag v0.4.1` and `git push origin v0.4.1`. The Release
    workflow runs the tests again and creates the GitHub release.
 4. Attach `GoLink-<version>.paclet` to the release.
 
 GitHub Actions runs `go vet`, `go test -race` and a short fuzzing session on
-Linux, Windows and macOS for every push.
+Linux, Windows and macOS for every push, with the latest Go release, and the
+tests once more with Go 1.24, the minimum version in `go.mod`. The demo
+executables of the CI artifact are built with the latest Go release.
 
 ## License
 

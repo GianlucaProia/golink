@@ -6,3 +6,7 @@ paclet/GoLink/Resources/bin/
 dist/
 *_results.txt
 *.log
+
+# coverage report of make test-go (the badge in .github/badges is committed)
+coverage.out
+coverage.html

@@ -71,6 +71,7 @@ func SafeDivide(a, b float64) (float64, error) {
 // Panic panics: GoLink turns it into a Failure and the program keeps running.
 func Panic() string {
 	var m map[string]int
+	//lint:ignore SA5000 a real runtime panic is the point of this demo function
 	m["boom"] = 1 // assignment to nil map
 	return "never"
 }
@@ -131,8 +132,8 @@ func Sensor(ctx context.Context, emit golink.Emitter, period float64) error {
 			t := now.Sub(start).Seconds()
 			s := Sample{
 				T:           math.Round(t*1000) / 1000,
-				Temperature: 60 + 8*math.Sin(2*math.Pi*t/10) + rand.NormFloat64()*0.3,
-				Pressure:    2 + 0.2*math.Cos(2*math.Pi*t/7) + rand.NormFloat64()*0.02,
+				Temperature: 60 + 8*math.Sin(2*math.Pi*t/10) + rand.NormFloat64()*0.3,  // #nosec G404 -- simulated noise, not security
+				Pressure:    2 + 0.2*math.Cos(2*math.Pi*t/7) + rand.NormFloat64()*0.02, // #nosec G404 -- simulated noise, not security
 			}
 			if err := emit(s); err != nil {
 				return err

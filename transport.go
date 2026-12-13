@@ -50,7 +50,7 @@ func (t *tcpConn) Send(msg []byte) error {
 		return errors.New("golink: response too large")
 	}
 	out := make([]byte, 4, 4+len(msg))
-	binary.LittleEndian.PutUint32(out, uint32(len(msg)))
+	binary.LittleEndian.PutUint32(out, uint32(len(msg))) // #nosec G115 -- at most maxMessage (1 GiB), checked above
 	_, err := t.c.Write(append(out, msg...))
 	return err
 }
@@ -152,7 +152,7 @@ func readyCommand(socketType string) []byte {
 	b = append(b, "READY"...)
 	b = append(b, byte(len("Socket-Type")))
 	b = append(b, "Socket-Type"...)
-	b = binary.BigEndian.AppendUint32(b, uint32(len(socketType)))
+	b = binary.BigEndian.AppendUint32(b, uint32(len(socketType))) // #nosec G115 -- a short constant name
 	return append(b, socketType...)
 }
 
@@ -272,7 +272,7 @@ func frameHeader(flags byte, n int, more bool) []byte {
 	if n > 255 {
 		return binary.BigEndian.AppendUint64([]byte{flags | flagLong}, uint64(n))
 	}
-	return []byte{flags, byte(n)}
+	return []byte{flags, byte(n)} // #nosec G115 -- n <= 255, checked above
 }
 
 func (z *zmtpConn) Close() error { return z.c.Close() }

@@ -128,19 +128,19 @@ func (a *Array) Int64s() ([]int64, bool) {
 	switch a.Type {
 	case Integer8:
 		for i := range out {
-			out[i] = int64(int8(d[i]))
+			out[i] = fromInt8(d[i])
 		}
 	case Integer16:
 		for i := range out {
-			out[i] = int64(int16(binary.LittleEndian.Uint16(d[2*i:])))
+			out[i] = fromInt16(binary.LittleEndian.Uint16(d[2*i:]))
 		}
 	case Integer32:
 		for i := range out {
-			out[i] = int64(int32(binary.LittleEndian.Uint32(d[4*i:])))
+			out[i] = fromInt32(binary.LittleEndian.Uint32(d[4*i:]))
 		}
 	case Integer64:
 		for i := range out {
-			out[i] = int64(binary.LittleEndian.Uint64(d[8*i:]))
+			out[i] = fromInt64(binary.LittleEndian.Uint64(d[8*i:]))
 		}
 	case UnsignedInteger8:
 		for i := range out {
@@ -218,13 +218,13 @@ func PackedInt64(data []int64, dims ...int) *Array {
 	for i, v := range data {
 		switch t {
 		case Integer8:
-			b[i] = byte(int8(v))
+			b[i] = toInt8(v)
 		case Integer16:
-			binary.LittleEndian.PutUint16(b[2*i:], uint16(int16(v)))
+			binary.LittleEndian.PutUint16(b[2*i:], toInt16(v))
 		case Integer32:
-			binary.LittleEndian.PutUint32(b[4*i:], uint32(int32(v)))
+			binary.LittleEndian.PutUint32(b[4*i:], toInt32(v))
 		default:
-			binary.LittleEndian.PutUint64(b[8*i:], uint64(v))
+			binary.LittleEndian.PutUint64(b[8*i:], toInt64(v))
 		}
 	}
 	return &Array{Type: t, Dims: dims, Data: b}

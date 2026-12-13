@@ -675,7 +675,8 @@ func Run() {
 				heartbeat = time.Duration(ms) * time.Millisecond
 			}
 		case "-golink-log":
-			if f, err := os.Create(os.Args[i+1]); err == nil {
+			// The path comes from the LogFile option of GoLinkStart, chosen by the user who starts the program.
+			if f, err := os.Create(os.Args[i+1]); err == nil { // #nosec G703 G304 -- path chosen by the user
 				logger = log.New(f, "", log.Ltime|log.Lmicroseconds)
 			}
 		}

@@ -1,0 +1,243 @@
+// dev holds the helper commands used by the Makefile. They are written in Go
+// so that the Makefile works the same way with cmd.exe on Windows and with
+// sh on Linux and macOS.
+//
+//	go run ./tools/dev fmtcheck                      fail if a .go file is not gofmt-formatted
+//	go run ./tools/dev coverage <profile> <badge>    print the coverage and write its badge
+//	go run ./tools/dev test-wl <badge>               run the Wolfram Language tests, write their badge
+//	go run ./tools/dev clean                         remove build and test outputs
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"go/format"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+	}
+	var err error
+	switch os.Args[1] {
+	case "fmtcheck":
+		err = fmtcheck(".")
+	case "coverage":
+		if len(os.Args) != 4 {
+			usage()
+		}
+		err = coverage(os.Args[2], os.Args[3])
+	case "test-wl":
+		if len(os.Args) != 3 {
+			usage()
+		}
+		err = testWL(os.Args[2])
+	case "clean":
+		err = clean()
+	default:
+		usage()
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "dev:", err)
+		os.Exit(1)
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: go run ./tools/dev fmtcheck | coverage <profile> <badge.svg> | test-wl <badge.svg> | clean")
+	os.Exit(2)
+}
+
+// fmtcheck reports the .go files that gofmt would change. Windows line endings
+// are ignored, so a checkout with core.autocrlf=true does not fail.
+func fmtcheck(root string) error {
+	var bad []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == ".git" || d.Name() == "dist" || d.Name() == "testdata") {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		src = bytes.ReplaceAll(src, []byte("\r\n"), []byte("\n"))
+		out, err := format.Source(src)
+		if err != nil {
+			return fmt.Errorf("%s: %v", path, err)
+		}
+		if !bytes.Equal(src, out) {
+			bad = append(bad, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if len(bad) > 0 {
+		return fmt.Errorf("not formatted (run make fmt):\n  %s", strings.Join(bad, "\n  "))
+	}
+	fmt.Println("gofmt: all files formatted")
+	return nil
+}
+
+// coverage reads a profile written by go test -coverprofile and computes the
+// percentage of statements covered. With -coverpkg the same block can appear
+// once for every test binary: a block counts as covered if any run covered it.
+func coverage(profile, badge string) error {
+	f, err := os.Open(profile)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	type block struct{ stmts, count int }
+	blocks := map[string]block{}
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := sc.Text()
+		if strings.HasPrefix(line, "mode:") || line == "" {
+			continue
+		}
+		// file.go:12.34,15.2 3 1
+		sp := strings.LastIndexByte(line, ' ')
+		if sp < 0 {
+			return fmt.Errorf("bad profile line %q", line)
+		}
+		sp2 := strings.LastIndexByte(line[:sp], ' ')
+		if sp2 < 0 {
+			return fmt.Errorf("bad profile line %q", line)
+		}
+		stmts, err1 := strconv.Atoi(line[sp2+1 : sp])
+		count, err2 := strconv.Atoi(line[sp+1:])
+		if err1 != nil || err2 != nil {
+			return fmt.Errorf("bad profile line %q", line)
+		}
+		key := line[:sp2]
+		b := blocks[key]
+		b.stmts = stmts
+		if count > 0 {
+			b.count = 1
+		}
+		blocks[key] = b
+	}
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	var total, covered int
+	for _, b := range blocks {
+		total += b.stmts
+		covered += b.stmts * b.count
+	}
+	if total == 0 {
+		return fmt.Errorf("%s: no statements", profile)
+	}
+	pct := 100 * float64(covered) / float64(total)
+	fmt.Printf("coverage: %.1f%% of statements (%d of %d)\n", pct, covered, total)
+	color := "#e05d44" // red
+	switch {
+	case pct >= 90:
+		color = "#4c1"
+	case pct >= 80:
+		color = "#97ca00"
+	case pct >= 70:
+		color = "#a4a61d"
+	case pct >= 60:
+		color = "#dfb317"
+	case pct >= 50:
+		color = "#fe7d37"
+	}
+	return writeBadge(badge, "coverage", fmt.Sprintf("%.0f%%", pct), color)
+}
+
+// testWL runs tools/build_and_test.wl with wolframscript (WOLFRAMSCRIPT
+// overrides the command), then writes a badge from the summary line of
+// tests/wl/golink_tests_results.txt. It fails if the tests failed.
+func testWL(badge string) error {
+	ws := strings.Trim(os.Getenv("WOLFRAMSCRIPT"), `"' `)
+	if ws == "" {
+		ws = "wolframscript"
+	}
+	cmd := exec.Command(ws, "-file", filepath.Join("tools", "build_and_test.wl"))
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	runErr := cmd.Run()
+	if _, ok := runErr.(*exec.Error); ok {
+		return fmt.Errorf("cannot run %s: %v (install it or set WOLFRAMSCRIPT to its path)", ws, runErr)
+	}
+	results := filepath.Join("tests", "wl", "golink_tests_results.txt")
+	data, err := os.ReadFile(results)
+	if err != nil {
+		if runErr != nil {
+			return fmt.Errorf("wolframscript: %v", runErr)
+		}
+		return err
+	}
+	m := regexp.MustCompile(`(\d+) passed, (\d+) failed`).FindSubmatch(data)
+	if m == nil {
+		return fmt.Errorf("%s: no summary line", results)
+	}
+	pass, _ := strconv.Atoi(string(m[1]))
+	fail, _ := strconv.Atoi(string(m[2]))
+	value, color := fmt.Sprintf("%d passed", pass), "#4c1"
+	if fail > 0 {
+		value, color = fmt.Sprintf("%d passed, %d failed", pass, fail), "#e05d44"
+	}
+	if err := writeBadge(badge, "Wolfram tests", value, color); err != nil {
+		return err
+	}
+	if runErr != nil || fail > 0 {
+		return fmt.Errorf("tests in the Wolfram Language: %d passed, %d failed", pass, fail)
+	}
+	return nil
+}
+
+func clean() error {
+	for _, p := range []string{"dist", "coverage.out", "coverage.html",
+		filepath.Join("paclet", "GoLink", "Resources", "bin"),
+		filepath.Join("tests", "wl", "golink_tests_results.txt")} {
+		if err := os.RemoveAll(p); err != nil {
+			return err
+		}
+		fmt.Println("removed", p)
+	}
+	return nil
+}
+
+// writeBadge writes a badge in the flat style of shields.io. Text widths are
+// estimated from the average width of Verdana 11 px, which is close enough
+// for short labels.
+func writeBadge(path, label, value, color string) error {
+	w := func(s string) int { return 10 + int(6.5*float64(len(s))+0.5) }
+	lw, vw := w(label), w(value)
+	svg := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="%[1]d" height="20" role="img" aria-label="%[3]s: %[4]s">
+<title>%[3]s: %[4]s</title>
+<linearGradient id="s" x2="0" y2="100%%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>
+<clipPath id="r"><rect width="%[1]d" height="20" rx="3" fill="#fff"/></clipPath>
+<g clip-path="url(#r)"><rect width="%[2]d" height="20" fill="#555"/><rect x="%[2]d" width="%[5]d" height="20" fill="%[6]s"/><rect width="%[1]d" height="20" fill="url(#s)"/></g>
+<g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
+<text x="%[7]d" y="15" fill="#010101" fill-opacity=".3">%[3]s</text><text x="%[7]d" y="14">%[3]s</text>
+<text x="%[8]d" y="15" fill="#010101" fill-opacity=".3">%[4]s</text><text x="%[8]d" y="14">%[4]s</text>
+</g>
+</svg>
+`, lw+vw, lw, label, value, vw, color, lw/2, lw+vw/2)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, []byte(svg), 0o644); err != nil {
+		return err
+	}
+	fmt.Println("badge:", path)
+	return nil
+}
