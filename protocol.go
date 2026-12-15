@@ -1,13 +1,14 @@
 package golink
 
 import (
+	"errors"
 	"sort"
 
 	"github.com/GianlucaProia/golink/wxf"
 )
 
 // Version of the GoLink protocol.
-const Version = "0.4.0"
+const Version = "0.5.0"
 
 // ---------------------------------------------------------------------------
 // Protocol
@@ -20,6 +21,8 @@ const Version = "0.4.0"
 //	          <|"op" -> "list" | "ping" | "quit", "id" -> n|>
 //	response  <|"id" -> n, "ok" -> True, "result" -> ...|>
 //	          <|"id" -> n, "ok" -> False, "error" -> message|>
+//	          <|"id" -> n, "ok" -> False, "error" -> message, "stack" -> {frame, ...}|>  (panic)
+//	frame     <|"Function" -> name, "File" -> path, "Line" -> n|>
 //	progress  <|"id" -> n, "progress" -> True|>   (every heartbeat while a call runs)
 //
 // Every message from Go may also carry the log records collected since the
@@ -66,6 +69,14 @@ const (
 	keyLog      = "log"
 	keyLogLost  = "logLost"
 	keyLevel    = "level"
+	keyStack    = "stack"
+)
+
+// Keys of a frame of a stack.
+const (
+	frameFunction = "Function"
+	frameFile     = "File"
+	frameLine     = "Line"
 )
 
 // Keys of a log record.
@@ -131,7 +142,12 @@ func okResponse(id wxf.Expr, result wxf.Expr) wxf.Expr {
 
 func errResponse(id wxf.Expr, err error) wxf.Expr {
 	logf("error: %v", err)
-	return wxf.Association{rule(keyID, id), rule(keyOK, wxf.SymFalse), rule(keyError, wxf.String(err.Error()))}
+	resp := wxf.Association{rule(keyID, id), rule(keyOK, wxf.SymFalse), rule(keyError, wxf.String(err.Error()))}
+	var pe *panicError
+	if errors.As(err, &pe) {
+		resp = append(resp, rule(keyStack, stackExpr(pe.stack)))
+	}
+	return resp
 }
 
 func progressMsg(id wxf.Expr) wxf.Expr {

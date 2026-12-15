@@ -26,7 +26,7 @@ func TestProtocolNamesInPaclet(t *testing.T) {
 		descName, descArguments, descResults, descCancellable, descStream,
 		descArgumentNames, descDescription,
 		flagTransport, flagLog, flagLogLevel,
-		keyLog, keyLogLost, keyLevel, opLog, opLogLevel,
+		keyLog, keyLogLost, keyLevel, opLog, opLogLevel, keyStack,
 		recTime, recLevel, recMessage,
 		levelOutput, levelStderr, levelWarn, levelError,
 	}

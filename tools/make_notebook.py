@@ -42,6 +42,8 @@ cells = [
  ("Text", "A Go error becomes a Failure; so does a panic, and the program keeps running."),
  ("Input", "SafeDivide[1, 0]"),
  ("Input", "Panic[]"),
+ ("Text", "A panic is a bug, so its Failure also tells where it happened: the Go functions from the panic to the exported function, with file and line."),
+ ("Input", 'Dataset[Panic[]["Stack"]]'),
  ("Input", "Add[1, 1]"),
  ("Input", 'Add["one", 1]'),
 

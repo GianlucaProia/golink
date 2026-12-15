@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0 — 2026-12
+
+Stack traces of panics.
+
+- When a Go function panics, the Failure has the key `"Stack"`: the functions
+  of the program from the panic to the exported function, each with
+  `"Function"`, `"File"` and `"Line"`. The frames of the Go runtime that raise
+  the panic and those of GoLink that make the call are left out. The message
+  does not change. A returned error, which is an expected outcome, has no stack.
+- The same for streams: `GoStreamStatus` has `"Stack"` when the stream
+  function panicked.
+- Protocol 0.5.0: error responses of a panic carry `"stack"`; compatible both
+  ways (older paclets ignore it, and with older programs there is no stack).
+
 ## 0.5.0 — 2026-12
 
 Output and logs of the Go program.

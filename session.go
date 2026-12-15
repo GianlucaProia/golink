@@ -36,6 +36,7 @@ type stream struct {
 	lost   int
 	status streamStatus
 	err    string
+	stack  []frame // of a panic
 }
 
 func (st *stream) push(e wxf.Expr) {
@@ -58,6 +59,10 @@ func (st *stream) finish(ctx context.Context, err error) {
 		st.status = statusStopped
 	case err != nil:
 		st.status, st.err = statusFailed, err.Error()
+		var pe *panicError
+		if errors.As(err, &pe) {
+			st.stack = pe.stack
+		}
 	default:
 		st.status = statusFinished
 	}
@@ -76,6 +81,9 @@ func (st *stream) drain() (wxf.Expr, bool) {
 	st.items = nil
 	if st.err != "" {
 		res = append(res, rule(keyError, wxf.String(st.err)))
+	}
+	if st.stack != nil {
+		res = append(res, rule(keyStack, stackExpr(st.stack)))
 	}
 	return res, st.status != statusRunning
 }

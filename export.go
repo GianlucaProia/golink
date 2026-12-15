@@ -199,7 +199,7 @@ func (f *function) callWith(ctx context.Context, emit Emitter, args []wxf.Expr) 
 	defer func() {
 		if r := recover(); r != nil {
 			result = nil
-			err = fmt.Errorf("panic in %s: %v", f.name, r)
+			err = &panicError{function: f.name, value: r, stack: panicStack()}
 		}
 	}()
 	t := f.typ

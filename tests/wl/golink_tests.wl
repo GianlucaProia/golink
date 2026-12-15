@@ -68,7 +68,11 @@ runTests[transport_] := Module[{link, x, t, s, d, n, st, samples, big},
 
   (* errors *)
   check["Go error -> Failure", FailureQ[call["SafeDivide[1, 0]"]]];
-  check["panic -> Failure", FailureQ[call["Panic[]"]]];
+  x = call["Panic[]"];
+  check["panic -> Failure with the Go stack",
+   FailureQ[x] && ListQ[x["Stack"]] && StringEndsQ[x["Stack"][[1, "Function"]], "main.Panic"] &&
+    StringEndsQ[x["Stack"][[1, "File"]], "main.go"] && x["Stack"][[1, "Line"]] > 0];
+  check["a returned error has no stack", MissingQ[call["SafeDivide[1, 0]"]["Stack"]]];
   check["wrong argument type -> Failure naming the argument",
    With[{failure = call["Add[\"one\", 1]"]},
     FailureQ[failure] && StringContainsQ[failure["Message"], "argument a of Add"]]];

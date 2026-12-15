@@ -8,7 +8,7 @@ BeginPackage["GoLink`"];
 
 $GoLinkVersion::usage = "$GoLinkVersion is the version of the GoLink paclet.";
 GoLinkStart::usage = "GoLinkStart[\"program\"] starts a Go program built with golink, defines a Wolfram Language symbol for each exported function and returns a GoLinkObject. Options: \"Transport\" (\"TCP\" or \"ZMQ\"), \"Context\", \"DefineSymbols\", \"LogFile\" (internal log of GoLink in a file), \"LogLevel\" (minimum level of golink.Log: \"Debug\", \"Info\" (default), \"Warn\" or \"Error\") and \"PrintLog\" (True by default: print the output of the program and the Warn and Error records under the evaluating cell).";
-GoCall::usage = "GoCall[link, \"Function\", arg1, arg2, ...] calls an exported Go function. A final argument TimeConstraint -> t limits the call to t seconds.";
+GoCall::usage = "GoCall[link, \"Function\", arg1, arg2, ...] calls an exported Go function. A final argument TimeConstraint -> t limits the call to t seconds. An error of the Go function gives a Failure; if the function panicked, the Failure has the key \"Stack\": the Go functions from the panic to the exported function, with file and line.";
 GoFunctions::usage = "GoFunctions[link] lists the exported Go functions with their description, argument names and types, and result types.";
 GoLinkStop::usage = "GoLinkStop[link] closes the link, ends the Go program and removes the symbols it defined.";
 GoLinkObject::usage = "GoLinkObject[...] represents a running, linked Go program.";
@@ -18,7 +18,7 @@ GoLinkDemoExecutable::usage = "GoLinkDemoExecutable[] returns the path of the de
 GoStreamStart::usage = "GoStreamStart[link, \"Function\", args...] starts a Go stream function and returns a GoStreamObject. Optional trailing rules: \"MaxItems\" -> n (values kept in the Wolfram Language, default 1000), \"Buffer\" -> n (values Go keeps while waiting to be collected, default 10000), \"Handler\" -> f (called for every value).";
 GoStreamData::usage = "GoStreamData[stream] gives the latest values received from the stream. Use it inside Dynamic to watch it update.";
 GoStreamRead::usage = "GoStreamRead[stream] collects the values waiting in Go right away and returns the latest values. Useful inside a script, when the automatic collection has no chance to run.";
-GoStreamStatus::usage = "GoStreamStatus[stream] gives the state of the stream, the number of values received and lost, and any error.";
+GoStreamStatus::usage = "GoStreamStatus[stream] gives the state of the stream, the number of values received and lost, and any error; if the stream function panicked, also the \"Stack\" of the panic.";
 GoStreamStop::usage = "GoStreamStop[stream] stops the stream.";
 GoLinkLog::usage = "GoLinkLog[link] gives the latest log records of the Go program as a Dataset: the lines it wrote on its standard output (level \"Output\") and standard error (\"Stderr\"), and the records of golink.Log (\"Debug\", \"Info\", \"Warn\", \"Error\") with their time and attributes. GoLinkLog[link, n] gives the last n.";
 GoLinkLogLevel::usage = "GoLinkLogLevel[link] gives the minimum level of the records of golink.Log. GoLinkLogLevel[link, \"level\"] sets it: \"Debug\", \"Info\", \"Warn\" or \"Error\".";
@@ -33,7 +33,7 @@ GoLinkDemoExecutable::nodemo = "No demo program for this platform (`1`).";
 
 Begin["`Private`"];
 
-$GoLinkVersion = "0.5.0";
+$GoLinkVersion = "0.6.0";
 $packageDirectory = DirectoryName[$InputFileName];
 
 $links = <||>;       (* link key -> GoLinkObject *)
@@ -277,6 +277,7 @@ pull[sk_] := Module[{st = $streams[sk], resp, r, items, d},
    If[st["Handler"] =!= None, Scan[Quiet[Check[st["Handler"][#], Null]] &, items]]];
   setStream[sk, "Lost", r["lost"]];
   If[StringQ[r["error"]], setStream[sk, "Error", r["error"]]];
+  If[ListQ[r["stack"]], setStream[sk, "Stack", r["stack"]]];
   If[r["status"] =!= "Running" || st["Status"] =!= "Stopping", setStream[sk, "Status", r["status"]]];
   ];
 
@@ -315,9 +316,10 @@ GoStreamData[GoStreamObject[s_]] := Lookup[$streamData, s["Key"], {}];
 GoStreamRead[obj : GoStreamObject[s_]] := (pull[s["Key"]]; GoStreamData[obj]);
 
 GoStreamStatus[GoStreamObject[s_]] := With[{st = Lookup[$streams, s["Key"], <||>]},
-   <|"Function" -> s["Function"], "Status" -> Lookup[st, "Status", "Unknown"],
-    "Count" -> Lookup[st, "Count", 0], "Lost" -> Lookup[st, "Lost", 0],
-    "Error" -> Lookup[st, "Error", None]|>];
+   Join[<|"Function" -> s["Function"], "Status" -> Lookup[st, "Status", "Unknown"],
+     "Count" -> Lookup[st, "Count", 0], "Lost" -> Lookup[st, "Lost", 0],
+     "Error" -> Lookup[st, "Error", None]|>,
+    If[ListQ[st["Stack"]], <|"Stack" -> st["Stack"]|>, <||>]]];
 
 GoStreamStop[GoStreamObject[s_]] := (
    If[Lookup[Lookup[$streams, s["Key"], <||>], "Status"] === "Running",
@@ -337,9 +339,14 @@ GoCall[link_GoLinkObject, name_String, args___] := Module[{a = {args}, limit = I
   Which[
    FailureQ[resp], resp,
    TrueQ[resp["ok"]], resp["result"],
-   True, Failure["GoError", <|"MessageTemplate" -> "`Function`: `Message`",
-     "MessageParameters" -> <|"Function" -> name, "Message" -> resp["error"]|>|>]]
+   True, goFailure[name, resp]]
   ];
+
+(* the Failure of an error response; a panic adds its stack *)
+goFailure[name_, resp_] := Failure["GoError", Join[
+    <|"MessageTemplate" -> "`Function`: `Message`",
+     "MessageParameters" -> <|"Function" -> name, "Message" -> resp["error"]|>|>,
+    If[ListQ[resp["stack"]], <|"Stack" -> resp["stack"]|>, <||>]]];
 
 functionList[link_GoLinkObject] := Module[{resp = request[link, <|"op" -> "list"|>, 10]},
   If[AssociationQ[resp] && TrueQ[resp["ok"]], resp["result"], $Failed]];
