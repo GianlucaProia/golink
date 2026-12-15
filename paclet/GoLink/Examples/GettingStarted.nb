@@ -27,7 +27,7 @@ Cell["structs \:2192 associations, with the field names as keys (renamed with wx
 Cell["maps \:2194 associations;", "Item"],
 Cell["errors \:2192 Failure objects;", "Item"],
 Cell["wxf.Expr \:2194 any expression, unchanged.", "Item"],
-Cell["Greet[\"\:4e16\:754c\"]", "Input"],
+Cell["Greet[\"Wolfram\"]", "Input"],
 Cell["A struct comes back as an Association:", "Text"],
 Cell["type Summary struct {\n    N    int\n    Mean float64\n    Min  float64\n    Max  float64\n}\n\nfunc Stats(xs []float64) (Summary, error) {\n    if len(xs) == 0 {\n        return Summary{}, errors.New(\"empty list\")\n    }\n    // ... count, mean, minimum and maximum ...\n}", "Program"],
 Cell["Stats[RandomReal[{0, 10}, 10^5]]", "Input"],
