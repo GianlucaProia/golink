@@ -4,6 +4,14 @@
 
 Development tools only; the paclet does not change.
 
+- Go tests for the transports: TCP framing, the ZMTP handshake for REQ,
+  DEALER and PAIR peers, long and multi-part frames, PING, malformed input;
+  `serve` end to end on both transports; whole programs started as separate
+  processes (call, quit, stdin closed, log file, unknown transport). Coverage
+  from 68% to 80%.
+- `serve` receives the action for a closed stdin as a parameter and the
+  command-line options are read by `parseOptions`, so that both can be tested;
+  connections are closed through their transport. No change in behaviour.
 - `tools/setmodule` removed: it set the module path once, before the
   repository existed, and is no longer needed.
 - `make notebook` regenerates the Getting Started notebook from

@@ -291,9 +291,10 @@ Wolfram Language extensions.
 The two badges `coverage` and `Wolfram tests` are SVG files in
 `.github/badges`, written by `make test-go` and `make test-wl` on your computer:
 commit them together with the change they measure. The coverage counts the
-statements of the packages `golink` and `wxf` covered by the Go tests; the code
-that only the Wolfram Language tests exercise (for example the transports) is
-not counted.
+statements of the packages `golink` and `wxf` covered by the Go tests,
+including the transports (over real loopback connections, with a ZMTP peer
+written from the specification) and whole GoLink programs started as separate
+processes, as `GoLinkStart` does. The Wolfram Language tests are not counted.
 
 `tools/build_and_test.wl` also works without make: from a terminal with
 `wolframscript -file tools/build_and_test.wl` (add `paclet` to build the

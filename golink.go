@@ -662,33 +662,54 @@ func boolSym(b bool) wxf.Expr {
 // -golink-transport tcp|zmq (default tcp) and -golink-log <file>.
 // On a startup error it prints it and exits with status 1.
 func Run() {
-	transport := "tcp"
-	for i, a := range os.Args {
-		if i+1 >= len(os.Args) {
-			break
-		}
-		switch a {
-		case "-golink-transport":
-			transport = os.Args[i+1]
-		case "-golink-heartbeat":
-			if ms, err := strconv.Atoi(os.Args[i+1]); err == nil && ms > 0 {
-				heartbeat = time.Duration(ms) * time.Millisecond
-			}
-		case "-golink-log":
-			// The path comes from the LogFile option of GoLinkStart, chosen by the user who starts the program.
-			if f, err := os.Create(os.Args[i+1]); err == nil { // #nosec G703 G304 -- path chosen by the user
-				logger = log.New(f, "", log.Ltime|log.Lmicroseconds)
-			}
+	opt := parseOptions(os.Args[1:])
+	if opt.heartbeat > 0 {
+		heartbeat = opt.heartbeat
+	}
+	if opt.logFile != "" {
+		// The path comes from the LogFile option of GoLinkStart, chosen by the user who starts the program.
+		if f, err := os.Create(opt.logFile); err == nil { // #nosec G703 G304 -- path chosen by the user
+			logger = log.New(f, "", log.Ltime|log.Lmicroseconds)
 		}
 	}
-	if err := serve(transport, os.Stdin, os.Stdout); err != nil {
+	// the parent closing our stdin (kernel quit, KillProcess) ends the program
+	stdinClosed := func() { os.Exit(0) }
+	if err := serve(opt.transport, os.Stdin, os.Stdout, stdinClosed); err != nil {
 		fmt.Fprintln(os.Stdout, "GOLINK ERROR", err)
 		os.Exit(1)
 	}
 	os.Exit(0)
 }
 
-func serve(transport string, stdin io.Reader, stdout io.Writer) error {
+// options are the command-line settings that GoLinkStart passes to the program.
+type options struct {
+	transport string        // -golink-transport tcp|zmq
+	heartbeat time.Duration // -golink-heartbeat <milliseconds>
+	logFile   string        // -golink-log <file>
+}
+
+// parseOptions reads the GoLink settings and ignores every other argument,
+// which belongs to the user's program.
+func parseOptions(args []string) options {
+	opt := options{transport: "tcp"}
+	for i := 0; i+1 < len(args); i++ {
+		switch args[i] {
+		case "-golink-transport":
+			opt.transport = args[i+1]
+		case "-golink-heartbeat":
+			if ms, err := strconv.Atoi(args[i+1]); err == nil && ms > 0 {
+				opt.heartbeat = time.Duration(ms) * time.Millisecond
+			}
+		case "-golink-log":
+			opt.logFile = args[i+1]
+		}
+	}
+	return opt
+}
+
+// serve announces the port on stdout and serves connections until a quit
+// request. stdinClosed is called when stdin reaches its end.
+func serve(transport string, stdin io.Reader, stdout io.Writer, stdinClosed func()) error {
 	if transport != "zmq" && transport != "tcp" {
 		return fmt.Errorf("unknown transport %q", transport)
 	}
@@ -699,10 +720,9 @@ func serve(transport string, stdin io.Reader, stdout io.Writer) error {
 	defer ln.Close()
 	port := ln.Addr().(*net.TCPAddr).Port
 
-	// The parent closing our stdin (kernel quit, KillProcess) ends the program.
 	go func() {
 		_, _ = io.Copy(io.Discard, bufio.NewReader(stdin))
-		os.Exit(0)
+		stdinClosed()
 	}()
 
 	fmt.Fprintf(stdout, "GOLINK READY %s %d\n", transport, port)
@@ -721,7 +741,6 @@ func serve(transport string, stdin io.Reader, stdout io.Writer) error {
 // serveConn answers requests on one connection; it reports whether a quit
 // request was received.
 func serveConn(transport string, c net.Conn) bool {
-	defer c.Close()
 	var mc conn
 	if transport == "tcp" {
 		mc = newTCPConn(c)
@@ -729,10 +748,12 @@ func serveConn(transport string, c net.Conn) bool {
 		z, err := newZMTPConn(c)
 		if err != nil {
 			logf("handshake failed: %v", err)
+			c.Close()
 			return false
 		}
 		mc = z
 	}
+	defer mc.Close()
 	logf("connection from %v (%s)", c.RemoteAddr(), transport)
 	s := newSession(mc)
 	defer s.cancelAll()
