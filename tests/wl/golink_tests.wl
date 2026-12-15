@@ -15,6 +15,10 @@ check[name_, test_] := Module[{r = Quiet[Check[TrueQ[test], False]]},
 SetAttributes[check, HoldRest];
 ms[t_] := Quiet[ToString[NumberForm[1000 t, 3]]] <> " ms";
 call[s_String] := ToExpression[s];   (* demo symbols exist only after GoLinkStart *)
+(* the levels of the log records printed while f[] runs, from "Go Info: ..." *)
+printedLevels[f_] := Flatten[StringCases[
+    Cases[Reap[Block[{Print = Sow}, f[]]][[2]], Style[t_String, ___] :> t, Infinity],
+    StartOfString ~~ "Go " ~~ l : WordCharacter .. ~~ ":" :> l]];
 
 (* The output of the program reaches the log asynchronously: these wait (up to
    about 2 s) until the condition holds on the messages, or on the LogDemo
@@ -32,6 +36,8 @@ exe = GoLinkDemoExecutable[];
 check["demo program for " <> $SystemID, StringQ[exe] && FileExistsQ[exe]];
 check["Getting Started notebook in the paclet",
   FileExistsQ[FileNameJoin[{ParentDirectory[DirectoryName[FindFile["GoLink`"]]], "Examples", "GettingStarted.nb"}]]];
+check["GoLinkStart with a wrong \"PrintLog\" fails without starting",
+  Quiet[GoLinkStart[exe, "PrintLog" -> "verbose"]] === $Failed && GoLinks[] === {}];
 
 runTests[transport_] := Module[{link, x, t, s, d, n, st, samples, big},
   log["\n===== " <> transport <> " ====="];
@@ -132,6 +138,17 @@ runTests[transport_] := Module[{link, x, t, s, d, n, st, samples, big},
   d = Drop[waitRecords[link, n + 4], n];
   GoLinkLogLevel[link, "Info"];
   check["at level Debug the Debug record arrives too", Lookup[d, "Level"] === {"Debug", "Info", "Warn", "Error"}];
+  check["GoLinkPrintLog gives and sets the print level",
+   GoLinkPrintLog[link] === "Warn" && GoLinkPrintLog[link, "info"] === "Info" &&
+    Quiet[GoLinkPrintLog[link, "verbose"]] === $Failed && GoLinkPrintLog[link] === "Info"];
+  check["print level Info: Info, Warn and Error printed", printedLevels[call["LogDemo"]] === {"Info", "Warn", "Error"}];
+  GoLinkLogLevel[link, "Debug"]; GoLinkPrintLog[link, "Debug"];
+  d = printedLevels[call["LogDemo"]];
+  GoLinkPrintLog[link, False];
+  x = printedLevels[call["LogDemo"]];
+  GoLinkLogLevel[link, "Info"]; GoLinkPrintLog[link, True];
+  check["print level Debug prints all four records; False prints none",
+   d === {"Debug", "Info", "Warn", "Error"} && x === {} && GoLinkPrintLog[link] === "Warn"];
 
   (* performance *)
   GoCall[link, "Add", 1., 2.];

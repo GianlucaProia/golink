@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.0 — 2026-12
+
+Print level for the logs, and a new Getting Started notebook.
+
+- `"PrintLog"` accepts a level as well as True and False: `"Debug"`, `"Info"`,
+  `"Warn"` or `"Error"` prints the output of the program and the records from
+  that level up. True is the same as `"Warn"`, as before; False prints nothing.
+  A wrong value makes `GoLinkStart` fail before starting the program.
+- `GoLinkPrintLog[link]` gives the print level of a link and
+  `GoLinkPrintLog[link, setting]` changes it while the program runs, as
+  `GoLinkLogLevel` does for the log level in Go. Debug and Info records are
+  printed in gray and blue.
+- The Getting Started notebook rewritten as a complete guide, in eleven
+  sections: every feature with its Go code next to the Wolfram Language call,
+  including panics and their stack, parallel computation (Mandelbrot), logs
+  analysed as data, a second link with ZeroMQ and the options of GoLinkStart,
+  how GoLink works, and how to write and build a program.
+
 ## 0.6.0 — 2026-12
 
 Stack traces of panics.

@@ -7,7 +7,7 @@
 BeginPackage["GoLink`"];
 
 $GoLinkVersion::usage = "$GoLinkVersion is the version of the GoLink paclet.";
-GoLinkStart::usage = "GoLinkStart[\"program\"] starts a Go program built with golink, defines a Wolfram Language symbol for each exported function and returns a GoLinkObject. Options: \"Transport\" (\"TCP\" or \"ZMQ\"), \"Context\", \"DefineSymbols\", \"LogFile\" (internal log of GoLink in a file), \"LogLevel\" (minimum level of golink.Log: \"Debug\", \"Info\" (default), \"Warn\" or \"Error\") and \"PrintLog\" (True by default: print the output of the program and the Warn and Error records under the evaluating cell).";
+GoLinkStart::usage = "GoLinkStart[\"program\"] starts a Go program built with golink, defines a Wolfram Language symbol for each exported function and returns a GoLinkObject. Options: \"Transport\" (\"TCP\" or \"ZMQ\"), \"Context\", \"DefineSymbols\", \"LogFile\" (internal log of GoLink in a file), \"LogLevel\" (minimum level of golink.Log: \"Debug\", \"Info\" (default), \"Warn\" or \"Error\") and \"PrintLog\" (what to print under the evaluating cell: True (default) prints the output of the program and the Warn and Error records, a level such as \"Info\" or \"Debug\" prints the records from that level up, False prints nothing).";
 GoCall::usage = "GoCall[link, \"Function\", arg1, arg2, ...] calls an exported Go function. A final argument TimeConstraint -> t limits the call to t seconds. An error of the Go function gives a Failure; if the function panicked, the Failure has the key \"Stack\": the Go functions from the panic to the exported function, with file and line.";
 GoFunctions::usage = "GoFunctions[link] lists the exported Go functions with their description, argument names and types, and result types.";
 GoLinkStop::usage = "GoLinkStop[link] closes the link, ends the Go program and removes the symbols it defined.";
@@ -22,18 +22,21 @@ GoStreamStatus::usage = "GoStreamStatus[stream] gives the state of the stream, t
 GoStreamStop::usage = "GoStreamStop[stream] stops the stream.";
 GoLinkLog::usage = "GoLinkLog[link] gives the latest log records of the Go program as a Dataset: the lines it wrote on its standard output (level \"Output\") and standard error (\"Stderr\"), and the records of golink.Log (\"Debug\", \"Info\", \"Warn\", \"Error\") with their time and attributes. GoLinkLog[link, n] gives the last n.";
 GoLinkLogLevel::usage = "GoLinkLogLevel[link] gives the minimum level of the records of golink.Log. GoLinkLogLevel[link, \"level\"] sets it: \"Debug\", \"Info\", \"Warn\" or \"Error\".";
+GoLinkPrintLog::usage = "GoLinkPrintLog[link] gives which log records are printed under the evaluating cell: \"Debug\", \"Info\", \"Warn\" or \"Error\" (the records from that level up, with the output of the program), or False. GoLinkPrintLog[link, setting] sets it; True is the same as \"Warn\". It only chooses among the records Go sends: records below GoLinkLogLevel are not created at all.";
 GoStreamObject::usage = "GoStreamObject[...] represents a stream of values produced by a Go function.";
 
 GoLinkStart::start = "The Go program did not start correctly: `1`";
 GoLinkStart::nofile = "File not found: `1`";
 GoLinkStart::conn = "Could not connect to the Go program (`1`).";
 GoLinkStart::shadow = "`1` has the same name as a built-in symbol: use `2` for the Go function.";
+GoLinkStart::printlog = "\"PrintLog\" must be True, False, \"Debug\", \"Info\", \"Warn\" or \"Error\", not `1`.";
+GoLinkPrintLog::level = "The setting must be True, False, \"Debug\", \"Info\", \"Warn\" or \"Error\", not `1`.";
 GoLinkStart::reqmode = "ZMQ in REQ mode: calls cannot be interrupted.";
 GoLinkDemoExecutable::nodemo = "No demo program for this platform (`1`).";
 
 Begin["`Private`"];
 
-$GoLinkVersion = "0.6.0";
+$GoLinkVersion = "0.7.0";
 $packageDirectory = DirectoryName[$InputFileName];
 
 $links = <||>;       (* link key -> GoLinkObject *)
@@ -51,8 +54,10 @@ Options[GoLinkStart] = {"Transport" -> "TCP", "Context" -> Automatic,
    "DefineSymbols" -> True, "LogFile" -> None, "LogLevel" -> "Info", "PrintLog" -> True};
 
 GoLinkStart[exe_String, OptionsPattern[]] := Module[
-  {transport = ToUpperCase[OptionValue["Transport"]], proc, line, port, sock, mode, key, link, ctx},
+  {transport = ToUpperCase[OptionValue["Transport"]], print = printSetting[OptionValue["PrintLog"]],
+   proc, line, port, sock, mode, key, link, ctx},
   If[! FileExistsQ[exe], Message[GoLinkStart::nofile, exe]; Return[$Failed]];
+  If[print === $Failed, Message[GoLinkStart::printlog, OptionValue["PrintLog"]]; Return[$Failed]];
   proc = StartProcess[Join[{exe, "-golink-transport", ToLowerCase[transport]},
      If[StringQ[OptionValue["LogFile"]], {"-golink-log", OptionValue["LogFile"]}, {}],
      If[StringQ[OptionValue["LogLevel"]], {"-golink-log-level", ToLowerCase[OptionValue["LogLevel"]]}, {}]]];
@@ -71,10 +76,10 @@ GoLinkStart[exe_String, OptionsPattern[]] := Module[
   ctx = If[OptionValue["Context"] === Automatic, contextFor[exe], OptionValue["Context"]];
   link = GoLinkObject[<|"Key" -> key, "Executable" -> exe, "Process" -> proc,
      "Socket" -> sock, "Transport" -> transport, "Mode" -> mode, "Port" -> port,
-     "Context" -> If[TrueQ[OptionValue["DefineSymbols"]], ctx, None],
-     "PrintLog" -> TrueQ[OptionValue["PrintLog"]]|>];
+     "Context" -> If[TrueQ[OptionValue["DefineSymbols"]], ctx, None]|>];
   $links[key] = link;
   $logs[key] = {};
+  $printLevel[key] = print;
   $nextId[key] = 1;
   If[TrueQ[OptionValue["DefineSymbols"]], defineSymbols[link, ctx]];
   link
@@ -214,19 +219,37 @@ request[link : GoLinkObject[_], req_Association, limit_ : Infinity] := Module[
    Go collects the lines written by the program on its standard output and
    error, and the records of golink.Log, and sends them with the next message
    ("log" -> {records}, "logLost" -> k). They are kept here, the latest
-   $logSize per link; the output and the Warn and Error records are printed. *)
+   $logSize per link. The output, and the records from the print level of the
+   link up ("Warn" by default), are also printed. *)
 
 $logs = <||>;        (* link key -> latest records *)
 $logSize = 1000;     (* records kept per link *)
 $printLimit = 100;   (* lines printed per message; the rest only in GoLinkLog *)
+$printLevel = <||>;  (* link key -> lowest level printed, or False *)
+$levelRank = <|"Debug" -> 1, "Info" -> 2, "Warn" -> 3, "Error" -> 4|>;
+
+(* the value of "PrintLog": True -> "Warn", False -> False, a level (any case)
+   -> that level; anything else -> $Failed *)
+printSetting[True] = "Warn";
+printSetting[False | None] = False;
+printSetting[l_String] := With[{c = Capitalize[ToLowerCase[l]]}, If[KeyExistsQ[$levelRank, c], c, $Failed]];
+printSetting[_] = $Failed;
+
+(* is the record printed at print level lvl? the output always is *)
+printQ[lvl_][r_] := MemberQ[{"Output", "Stderr"}, r["Level"]] ||
+   Lookup[$levelRank, r["Level"], 0] >= $levelRank[lvl];
+
+GoLinkPrintLog[GoLinkObject[a_]] := Lookup[$printLevel, a["Key"], False];
+GoLinkPrintLog[GoLinkObject[a_], setting_] := With[{v = printSetting[setting]},
+  If[v === $Failed, Message[GoLinkPrintLog::level, setting]; $Failed, $printLevel[a["Key"]] = v]];
 
 takeLog[GoLinkObject[a_], resp_Association] := Module[
-  {recs = resp["log"], lost = Lookup[resp, "logLost", 0], all, shown},
+  {recs = resp["log"], lost = Lookup[resp, "logLost", 0], lvl = Lookup[$printLevel, a["Key"], False], all, shown},
   If[! ListQ[recs], Return[Null]];
   all = Join[Lookup[$logs, a["Key"], {}], recs];
   $logs[a["Key"]] = If[Length[all] > $logSize, Take[all, -$logSize], all];
-  If[TrueQ[a["PrintLog"]],
-   shown = Select[recs, MemberQ[{"Output", "Stderr", "Warn", "Error"}, #["Level"]] &];
+  If[lvl =!= False,
+   shown = Select[recs, printQ[lvl]];
    Scan[printRecord, Take[shown, UpTo[$printLimit]]];
    If[Length[shown] > $printLimit,
     Print[Style[ToString[Length[shown] - $printLimit] <> " more lines: see GoLinkLog", Gray]]];
@@ -241,6 +264,8 @@ attrText[r_] := StringJoin[KeyValueMap[" " <> ToString[#1] <> "=" <> TextString[
 printRecord[r_] := Switch[r["Level"],
    "Output", Print[r["Message"]],
    "Stderr", Print[Style[r["Message"], Darker[Orange]]],
+   "Debug", Print[Style["Go Debug: " <> r["Message"] <> attrText[r], Gray]],
+   "Info", Print[Style["Go Info: " <> r["Message"] <> attrText[r], Darker[Blue]]],
    "Warn", Print[Style["Go Warn: " <> r["Message"] <> attrText[r], Darker[Orange]]],
    "Error", Print[Style["Go Error: " <> r["Message"] <> attrText[r], Red]],
    _, Null];

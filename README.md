@@ -44,15 +44,15 @@ GoLink provides:
 - **Pure Go, no dependencies**: no cgo, no Wolfram libraries, one static
   executable per platform.
 
-Status: version 0.6.0, tested with Mathematica 12.1.1 on Windows 64-bit.
+Status: version 0.7.0, tested with Mathematica 12.1.1 on Windows 64-bit.
 Other versions and platforms are expected to work but have not been tested yet.
 
 ## Install
 
-1. Download `GoLink-0.6.0.paclet` from the
+1. Download `GoLink-0.7.0.paclet` from the
    [releases page](https://github.com/GianlucaProia/golink/releases) and install it once:
    ```wolfram
-   PacletInstall["path/to/GoLink-0.6.0.paclet"]
+   PacletInstall["path/to/GoLink-0.7.0.paclet"]
    ```
 2. Load it and try the bundled demo program:
    ```wolfram
@@ -219,11 +219,16 @@ GoLinkLog[link, 2]
    "addr" -> 40001, "value" -> 217|>, ... *)
 
 GoLinkLogLevel[link, "Debug"]          (* or GoLinkStart[..., "LogLevel" -> "Debug"] *)
+GoLinkPrintLog[link, "Info"]           (* or GoLinkStart[..., "PrintLog" -> "Info"] *)
 ```
 
-`GoLinkLog` keeps the last 1000 records per link. Output lines and Warn and
-Error records are printed (at most 100 per message); set
-`GoLinkStart[..., "PrintLog" -> False]` to only collect them. The option
+`GoLinkLog` keeps the last 1000 records per link. Two settings decide what you
+see: the log level, in Go, decides which records are created and sent at all;
+the print level, in the kernel, decides which of them are also printed under
+the cell (at most 100 lines per message). By default output lines and Warn and
+Error records are printed (`"PrintLog" -> True`, the same as `"Warn"`); a level
+such as `"Info"` or `"Debug"` prints the records from that level up, and
+`False` only collects them. The option
 `"LogFile"` is something else: the internal log of GoLink itself, written to a
 file, for debugging GoLink.
 
@@ -363,7 +368,7 @@ Windows: `winget install Python.Python.3.12`).
    `paclet/GoLink/Kernel/GoLink.wl` and `CHANGELOG.md`; commit and push.
 2. Run `make quality`, `make test` and `make` (or test the CI artifact of that
    commit) and check that all tests pass.
-3. Tag the commit: `git tag v0.6.0` and `git push origin v0.6.0`. The Release
+3. Tag the commit: `git tag v0.7.0` and `git push origin v0.7.0`. The Release
    workflow runs the tests again and creates the GitHub release.
 4. Attach `GoLink-<version>.paclet` to the release.
 
