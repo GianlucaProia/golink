@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `make lint-wl`: static analysis of the Wolfram Language code with
+  CodeInspector (`tools/lint.wl`). It found an unused pattern name in
+  `request` (now `GoLinkObject[_]`), the operator character `\[RightArrow]`
+  inside the usage strings (now built from its character code) and a
+  shadowed `With` variable in the tests.
+
+## Unreleased
+
 Refactoring of the Go package; the behaviour and the protocol do not change.
 
 - `golink.go` (770 lines) split into `export.go`, `protocol.go`, `session.go`

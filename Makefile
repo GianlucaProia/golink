@@ -22,7 +22,7 @@ COVERPKG := $(MODULE),$(MODULE)/wxf,$(MODULE)/internal/transport
 RACE     ?=
 
 .DEFAULT_GOAL := build
-.PHONY: help build demo paclet notebook test test-go test-wl cover fmt quality security clean
+.PHONY: help build demo paclet notebook test test-go test-wl cover fmt quality lint-wl security clean
 
 help:
 	$(info make            demo executables and dist/GoLink-VERSION.paclet, same as make build)
@@ -35,6 +35,7 @@ help:
 	$(info make cover      opens the coverage report of the last make test-go in the browser)
 	$(info make fmt        formats the Go code)
 	$(info make quality    gofmt check, go vet, staticcheck)
+	$(info make lint-wl    CodeInspector on the Wolfram Language code, needs wolframscript)
 	$(info make security   govulncheck for known vulnerabilities, gosec for code analysis)
 	$(info make clean      removes dist/, coverage files, demo executables and test results)
 	@cd .
@@ -69,6 +70,9 @@ quality:
 	$(GO) run ./tools/dev fmtcheck
 	$(GO) vet ./...
 	$(GO) run honnef.co/go/tools/cmd/staticcheck@latest ./...
+
+lint-wl:
+	$(WOLFRAMSCRIPT) -file tools/lint.wl
 
 security:
 	$(GO) run golang.org/x/vuln/cmd/govulncheck@latest ./...

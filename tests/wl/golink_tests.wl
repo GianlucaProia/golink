@@ -60,7 +60,8 @@ runTests[transport_] := Module[{link, x, t, s, d, st, samples, big},
   check["Go error -> Failure", FailureQ[call["SafeDivide[1, 0]"]]];
   check["panic -> Failure", FailureQ[call["Panic[]"]]];
   check["wrong argument type -> Failure naming the argument",
-   With[{x = call["Add[\"one\", 1]"]}, FailureQ[x] && StringContainsQ[x["Message"], "argument a of Add"]]];
+   With[{failure = call["Add[\"one\", 1]"]},
+    FailureQ[failure] && StringContainsQ[failure["Message"], "argument a of Add"]]];
   check["unknown function -> Failure", FailureQ[GoCall[link, "NoSuchFunction"]]];
   check["link still works", call["Add[1, 1]"] === 2.];
 

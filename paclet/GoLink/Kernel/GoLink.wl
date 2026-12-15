@@ -108,6 +108,10 @@ defineSymbols[link_GoLinkObject, ctx_String] := Module[{fs = functionList[link],
   Scan[Message[GoLinkStart::shadow, #, ctx <> #] &, shadowed];
   ];
 
+(* the arrow between arguments and results in the usage messages; built from
+   its code because \[RightArrow] is also an operator of the language *)
+$arrow = FromCharacterCode[16^^2192];
+
 (* Usage message from the function's description: names and types of the
    arguments (Sensor[period float64]), results, kind and the Doc text.
    Programs built with GoLink before 0.4.0 send no names and no description. *)
@@ -116,7 +120,7 @@ usageText[f_] := Module[{types = f["Arguments"], names = Lookup[f, "ArgumentName
   f["Name"] <> "[" <>
    StringRiffle[If[Length[names] == Length[types] && names =!= {},
      MapThread[#1 <> " " <> #2 &, {names, types}], types], ", "] <>
-   "] \[RightArrow] " <> StringRiffle[f["Results"], ", "] <> "   (" <>
+   "] " <> $arrow <> " " <> StringRiffle[f["Results"], ", "] <> "   (" <>
    Which[TrueQ[f["Stream"]], "Go stream: returns a GoStreamObject",
     TrueQ[f["Cancellable"]], "Go function, interruptible",
     True, "Go function"] <> ")" <>
@@ -175,7 +179,7 @@ sendCancel[link : GoLinkObject[a_], id_] :=
    Responses of calls interrupted earlier are discarded.
    WithLocalSettings runs the cleanup on every way out (response, abort,
    TimeConstrained, error): if no response arrived, Go is told to cancel. *)
-request[link : GoLinkObject[a_], req_Association, limit_ : Infinity] := Module[
+request[link : GoLinkObject[_], req_Association, limit_ : Infinity] := Module[
   {id = nextId[link], t0, raw, resp, done = False},
   send[link, BinarySerialize[Append[req, "id" -> id]]];
   t0 = AbsoluteTime[];

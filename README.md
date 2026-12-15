@@ -282,8 +282,13 @@ Wolfram Language extensions.
 | `make cover` | opens the coverage report of the last `make test-go` in the browser |
 | `make fmt` | formats the Go code |
 | `make quality` | gofmt check, `go vet` and [staticcheck](https://staticcheck.dev) |
+| `make lint-wl` | [CodeInspector](https://github.com/WolframResearch/codeinspector) on `GoLink.wl`, the tests and the scripts; fails on findings of severity Scoping, Warning, Error or Fatal |
 | `make security` | [govulncheck](https://go.dev/doc/security/vuln/) (known vulnerabilities in the code and its dependencies) and [gosec](https://github.com/securego/gosec) |
 | `make clean` | removes the build and test outputs |
+
+CodeInspector comes with recent versions of the Wolfram Language. For
+Mathematica 12.1, install it once in a notebook with
+`PacletInstall["CodeParser"]; PacletInstall["CodeFormatter"]; PacletInstall["CodeInspector"]`.
 
 `make help` lists them. Useful variables:
 
