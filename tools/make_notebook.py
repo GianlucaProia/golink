@@ -66,6 +66,16 @@ cells = [
  ("Input", 'seen = {};\nc = Countdown[5, 0.2, "Handler" -> (AppendTo[seen, #] &)]'),
  ("Input", "Dynamic[seen]"),
 
+ ("Section", "Output and logs of the Go program"),
+ ("Text", "What the Go program writes with fmt.Println appears under the cell, and stays in GoLinkLog:"),
+ ("Input", "Chatter[3]"),
+ ("Text", "A program can also write structured records with golink.Log, the standard log/slog of Go. Warn and Error records are printed; all of them arrive in GoLinkLog with their time and attributes."),
+ ("Input", "LogDemo[]"),
+ ("Input", "GoLinkLog[link, 5]"),
+ ("Text", "Debug records are discarded in Go unless the level is lowered, at start (GoLinkStart option \"LogLevel\") or at any time:"),
+ ("Input", 'GoLinkLogLevel[link, "Debug"];\nLogDemo[];\nGoLinkLog[link, 4]'),
+ ("Input", 'GoLinkLogLevel[link, "Info"]'),
+
  ("Section", "Writing your own Go functions"),
  ("Text", "Write ordinary Go functions, register them with golink.Export and call golink.Run. Build with go build and start the program with GoLinkStart."),
  ("Program", '''package main

@@ -16,6 +16,16 @@ SetAttributes[check, HoldRest];
 ms[t_] := Quiet[ToString[NumberForm[1000 t, 3]]] <> " ms";
 call[s_String] := ToExpression[s];   (* demo symbols exist only after GoLinkStart *)
 
+(* The output of the program reaches the log asynchronously: these wait (up to
+   about 2 s) until the condition holds on the messages, or on the LogDemo
+   records, collected so far. *)
+logMessages[link_] := Normal[GoLinkLog[link]][[All, "Message"]];
+waitLog[link_, cond_] := Module[{m = {}},
+   Do[m = logMessages[link]; If[cond[m], Break[]]; Pause[0.05], {40}]; m];
+demoRecords[link_] := Select[Normal[GoLinkLog[link]], KeyExistsQ[#, "device"] &];
+waitRecords[link_, n_] := Module[{r = {}},
+   Do[r = demoRecords[link]; If[Length[r] >= n, Break[]]; Pause[0.05], {40}]; r];
+
 log["Mathematica " <> $Version];
 log["GoLink " <> $GoLinkVersion <> " loaded from " <> DirectoryName[FindFile["GoLink`"]]];
 exe = GoLinkDemoExecutable[];
@@ -23,14 +33,14 @@ check["demo program for " <> $SystemID, StringQ[exe] && FileExistsQ[exe]];
 check["Getting Started notebook in the paclet",
   FileExistsQ[FileNameJoin[{ParentDirectory[DirectoryName[FindFile["GoLink`"]]], "Examples", "GettingStarted.nb"}]]];
 
-runTests[transport_] := Module[{link, x, t, s, d, st, samples, big},
+runTests[transport_] := Module[{link, x, t, s, d, n, st, samples, big},
   log["\n===== " <> transport <> " ====="];
   link = GoLinkStart[exe, "Transport" -> transport];
   If[Head[link] =!= GoLinkObject, log["FAIL  GoLinkStart"]; nFail++; Return[]];
   log["      " <> ToString[link]];
 
   (* calls and conversions *)
-  check["GoFunctions lists 13 functions", Length[Normal[GoFunctions[link]]] == 13];
+  check["GoFunctions lists 15 functions", Length[Normal[GoFunctions[link]]] == 15];
   check["no demo function has the name of a built-in",
    Select[Normal[GoFunctions[link]][[All, "Name"]], Names["System`" <> #] =!= {} &] === {}];
   check["Add[2, 3]", call["Add[2, 3]"] === 5.];
@@ -94,6 +104,30 @@ runTests[transport_] := Module[{link, x, t, s, d, st, samples, big},
   Pause[0.3]; GoStreamRead[s];
   check["Handler called for every value", hits === {3, 2, 1}];
   check["calling a stream with GoCall -> Failure", FailureQ[GoCall[link, "Sensor", 0.1]]];
+
+  (* log: the output of the program and golink.Log *)
+  check["fmt.Println output in GoLinkLog",
+   Block[{Print = Null &}, call["Chatter[3]"];
+    waitLog[link, MemberQ[#, "line 3 of 3"] &][[-3 ;;]] === {"line 1 of 3", "line 2 of 3", "line 3 of 3"}]];
+  (* printed during the call itself: the output travels with its response *)
+  check["output printed under the cell of the call",
+   Reap[Block[{Print = Sow}, call["Chatter[2]"]]][[2]] === {{"line 1 of 2", "line 2 of 2"}}];
+  {t, x} = AbsoluteTiming[Block[{Print = Null &}, TimeConstrained[call["Chatter[200000]"], 60]]];
+  check["200000 lines of output do not block (" <> ms[t] <> ")", x === 200000];
+  n = Length[demoRecords[link]];
+  Block[{Print = Null &}, call["LogDemo[]"]];
+  d = Drop[waitRecords[link, n + 3], n];
+  check["golink.Log at level Info: Info, Warn, Error, no Debug",
+   Lookup[d, "Level"] === {"Info", "Warn", "Error"} &&
+    d[[1]]["addr"] === 40001 && d[[3]]["err"] === "timeout" && DateObjectQ[d[[1]]["Time"]]];
+  check["GoLinkLogLevel gives and sets the level",
+   GoLinkLogLevel[link] === "Info" && GoLinkLogLevel[link, "Debug"] === "Debug" &&
+    FailureQ[GoLinkLogLevel[link, "verbose"]]];
+  n = Length[demoRecords[link]];
+  Block[{Print = Null &}, call["LogDemo[]"]];
+  d = Drop[waitRecords[link, n + 4], n];
+  GoLinkLogLevel[link, "Info"];
+  check["at level Debug the Debug record arrives too", Lookup[d, "Level"] === {"Debug", "Info", "Warn", "Error"}];
 
   (* performance *)
   GoCall[link, "Add", 1., 2.];

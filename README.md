@@ -43,15 +43,15 @@ GoLink provides:
 - **Pure Go, no dependencies**: no cgo, no Wolfram libraries, one static
   executable per platform.
 
-Status: version 0.4.2, tested with Mathematica 12.1.1 on Windows 64-bit.
+Status: version 0.5.0, tested with Mathematica 12.1.1 on Windows 64-bit.
 Other versions and platforms are expected to work but have not been tested yet.
 
 ## Install
 
-1. Download `GoLink-0.4.2.paclet` from the
+1. Download `GoLink-0.5.0.paclet` from the
    [releases page](https://github.com/GianlucaProia/golink/releases) and install it once:
    ```wolfram
-   PacletInstall["path/to/GoLink-0.4.2.paclet"]
+   PacletInstall["path/to/GoLink-0.5.0.paclet"]
    ```
 2. Load it and try the bundled demo program:
    ```wolfram
@@ -192,6 +192,40 @@ busy the buffer keeps filling and nothing is lost unless it overflows, which
 `"Lost"` reports. `"Handler" -> f` calls `f` on every value; `GoStreamRead[s]`
 collects at once (useful in scripts).
 
+## Output and logs
+
+What a Go program writes on its standard output and standard error — with
+`fmt.Println`, the `log` package or inside a library — is collected by GoLink,
+one record per line, and printed under the cell that made the call. Before,
+that output went nowhere; now a program can also no longer block by writing
+more than the pipe to the kernel holds: when too many lines wait, the oldest
+are dropped and counted.
+
+For structured logs, `golink.Log` is a standard `*slog.Logger`:
+
+```go
+golink.Log.Info("register read", "addr", 40001, "value", v)
+golink.Log.Warn("slow answer", "after", 1200*time.Millisecond)
+```
+
+Records below the chosen level are discarded in Go at almost no cost. The
+others travel with the next message to the kernel, never on their own, and
+arrive as associations:
+
+```wolfram
+GoLinkLog[link, 2]
+(* Dataset of <|"Time" -> DateObject[...], "Level" -> "Info", "Message" -> "register read",
+   "addr" -> 40001, "value" -> 217|>, ... *)
+
+GoLinkLogLevel[link, "Debug"]          (* or GoLinkStart[..., "LogLevel" -> "Debug"] *)
+```
+
+`GoLinkLog` keeps the last 1000 records per link. Output lines and Warn and
+Error records are printed (at most 100 per message); set
+`GoLinkStart[..., "PrintLog" -> False]` to only collect them. The option
+`"LogFile"` is something else: the internal log of GoLink itself, written to a
+file, for debugging GoLink.
+
 ## Transports
 
 | | `"Transport" -> "TCP"` (default) | `"Transport" -> "ZMQ"` |
@@ -328,7 +362,7 @@ Windows: `winget install Python.Python.3.12`).
    `paclet/GoLink/Kernel/GoLink.wl` and `CHANGELOG.md`; commit and push.
 2. Run `make quality`, `make test` and `make` (or test the CI artifact of that
    commit) and check that all tests pass.
-3. Tag the commit: `git tag v0.4.2` and `git push origin v0.4.2`. The Release
+3. Tag the commit: `git tag v0.5.0` and `git push origin v0.5.0`. The Release
    workflow runs the tests again and creates the GitHub release.
 4. Attach `GoLink-<version>.paclet` to the release.
 

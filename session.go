@@ -83,16 +83,18 @@ func (st *stream) drain() (wxf.Expr, bool) {
 // reply sends one response. A result that cannot be encoded becomes an error
 // response for the same id.
 func (s *session) reply(resp wxf.Expr) error {
-	data, err := wxf.Serialize(resp)
+	s.writeMu.Lock() // also keeps the log records in the order they were taken
+	defer s.writeMu.Unlock()
+	items, lost := pending.take()
+	data, err := wxf.Serialize(attachLog(resp, items, lost))
 	if err != nil {
 		id := wxf.Expr(wxf.Integer(0))
 		if a, ok := resp.(wxf.Association); ok {
 			id, _ = lookup(a, keyID)
 		}
-		data, _ = wxf.Serialize(errResponse(id, fmt.Errorf("cannot encode result: %v", err)))
+		e := errResponse(id, fmt.Errorf("cannot encode result: %v", err))
+		data, _ = wxf.Serialize(attachLog(e, items, lost))
 	}
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
 	logf("response %d bytes", len(data))
 	return s.mc.Send(data)
 }
@@ -133,6 +135,11 @@ func (s *session) handle(req []byte) (quit bool) {
 		_ = s.reply(okResponse(id, describe()))
 	case opPing:
 		_ = s.reply(okResponse(id, wxf.String(Version)))
+	case opLog:
+		flushOutput()
+		_ = s.reply(okResponse(id, wxf.SymNull)) // the reply carries the records
+	case opLogLevel:
+		s.setLogLevel(id, a)
 	case opQuit:
 		_ = s.reply(okResponse(id, wxf.SymNull))
 		return true
@@ -140,6 +147,21 @@ func (s *session) handle(req []byte) (quit bool) {
 		_ = s.reply(errResponse(id, fmt.Errorf("unknown op %q", string(op))))
 	}
 	return false
+}
+
+// setLogLevel changes the level of golink.Log if the request has one, and
+// answers with the current level.
+func (s *session) setLogLevel(id wxf.Expr, a wxf.Association) {
+	if l, ok := lookup(a, keyLevel); ok {
+		name, _ := l.(wxf.String)
+		level, ok := parseLevel(string(name))
+		if !ok {
+			_ = s.reply(errResponse(id, fmt.Errorf("unknown log level %s: use Debug, Info, Warn or Error", wxf.InputForm(l))))
+			return
+		}
+		logLevel.Set(level)
+	}
+	_ = s.reply(okResponse(id, wxf.String(levelName(logLevel.Level()))))
 }
 
 // key is the number that identifies a call or a stream: its request id.
@@ -247,6 +269,7 @@ func (s *session) startCall(id wxf.Expr, a wxf.Association) {
 		returned := make(chan struct{})
 		go func() {
 			res, err = f.call(ctx, args)
+			flushOutput() // what the function printed goes with its response
 			close(returned)
 		}()
 		tick := time.NewTicker(heartbeat)

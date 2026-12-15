@@ -7,7 +7,7 @@ import (
 )
 
 // Version of the GoLink protocol.
-const Version = "0.3.0"
+const Version = "0.4.0"
 
 // ---------------------------------------------------------------------------
 // Protocol
@@ -21,6 +21,15 @@ const Version = "0.3.0"
 //	response  <|"id" -> n, "ok" -> True, "result" -> ...|>
 //	          <|"id" -> n, "ok" -> False, "error" -> message|>
 //	progress  <|"id" -> n, "progress" -> True|>   (every heartbeat while a call runs)
+//
+// Every message from Go may also carry the log records collected since the
+// previous message, "log" -> {record, ...}, and "logLost" -> k when k
+// records were dropped because too many were waiting (see logging.go):
+//
+//	record    <|"Time" -> DateObject[...], "Level" -> level, "Message" -> text, key -> value, ...|>
+//	request   <|"op" -> "log", "id" -> n|>          (only collects the records)
+//	request   <|"op" -> "loglevel", "id" -> n, "level" -> "Debug"|>  ("level" optional)
+//	response  <|"id" -> n, "ok" -> True, "result" -> current level|>
 //
 // Streams are buffered in Go and pulled by the Wolfram Language side
 // (pushing them proved lossy: SocketListen in Mathematica 12.1 drops data):
@@ -54,17 +63,29 @@ const (
 	keyItems    = "items"
 	keyLost     = "lost"
 	keyStatus   = "status"
+	keyLog      = "log"
+	keyLogLost  = "logLost"
+	keyLevel    = "level"
+)
+
+// Keys of a log record.
+const (
+	recTime    = "Time"
+	recLevel   = "Level"
+	recMessage = "Message"
 )
 
 // Operations, the value of "op" in a request.
 const (
-	opCall   = "call"
-	opCancel = "cancel"
-	opStream = "stream"
-	opDrain  = "drain"
-	opList   = "list"
-	opPing   = "ping"
-	opQuit   = "quit"
+	opCall     = "call"
+	opCancel   = "cancel"
+	opStream   = "stream"
+	opDrain    = "drain"
+	opList     = "list"
+	opPing     = "ping"
+	opQuit     = "quit"
+	opLog      = "log"
+	opLogLevel = "loglevel"
 )
 
 // streamStatus is the state of a stream, reported by every drain.

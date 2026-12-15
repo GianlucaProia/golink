@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.5.0 — 2026-12
+
+Output and logs of the Go program.
+
+- What the program writes on its standard output and standard error
+  (`fmt.Println`, the `log` package, libraries) is collected, one record per
+  line, and printed under the evaluating cell. Before, it was never read: a
+  program writing more than the pipe holds could block. Now the lines wait in
+  a bounded buffer in Go; when it is full the oldest are dropped and counted.
+  Before a call answers, the lines it printed are collected, so that they
+  travel with its response and appear under its cell.
+- `golink.Log`, a standard `*slog.Logger` with levels Debug, Info, Warn and
+  Error. Records below the level are discarded in Go; the others arrive as
+  associations with time (`DateObject`), level, message and attributes
+  (durations as `Quantity[seconds, "Seconds"]`, errors as their text).
+- `GoLinkLog[link]` and `GoLinkLog[link, n]`: the latest records as a Dataset.
+  `GoLinkLogLevel[link]` and `GoLinkLogLevel[link, level]`: the minimum level.
+  New `GoLinkStart` options `"LogLevel"` (default `"Info"`) and `"PrintLog"`
+  (default `True`).
+- The records travel with the next message to the kernel (responses,
+  heartbeats, stream collections), never in a message of their own, so a busy
+  log cannot block the program. Protocol 0.4.0: keys `"log"` and `"logLost"`,
+  operations `"log"` and `"loglevel"`, option `-golink-log-level`. Compatible
+  both ways: older paclets ignore the records, and with programs built with
+  older versions `GoLinkLog` stays empty.
+- Demo functions `Chatter` and `LogDemo`; a section on logs in the Getting
+  Started notebook.
+
 ## 0.4.2 — 2026-12
 
 Maintenance release: fixes, a refactoring of the Go package, many more tests

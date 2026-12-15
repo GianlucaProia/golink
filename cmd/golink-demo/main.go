@@ -205,6 +205,26 @@ func mandelbrotRow(y, xmin, xmax float64, width, maxIter int) []float64 {
 	return row
 }
 
+// Chatter writes n numbered lines on the standard output with fmt.Println,
+// as debugging output would. GoLink collects them: they appear under the cell
+// and in GoLinkLog. It returns n.
+func Chatter(n int) int {
+	for i := 1; i <= n; i++ {
+		fmt.Println("line", i, "of", n)
+	}
+	return n
+}
+
+// LogDemo writes one record of every level with golink.Log, with some
+// attributes, as a program reading a device might do.
+func LogDemo() {
+	dev := golink.Log.With("device", "PLC-1")
+	dev.Debug("polling", "interval", 500*time.Millisecond)
+	dev.Info("register read", "addr", 40001, "value", 217)
+	dev.Warn("slow answer", "after", 1200*time.Millisecond)
+	dev.Error("read failed", "addr", 40002, "err", errors.New("timeout"))
+}
+
 func main() {
 	golink.Export("Add", Add,
 		golink.Doc("Adds two numbers."),
@@ -238,6 +258,11 @@ func main() {
 	golink.Export("Mandelbrot", Mandelbrot,
 		golink.Doc("Smooth escape-time values of the Mandelbrot set on a width\u00d7height grid, computed in parallel by one goroutine per core. 0 inside the set. Can be aborted."),
 		golink.Args("xmin", "xmax", "ymin", "ymax", "width", "height", "maxIter"))
+	golink.Export("Chatter", Chatter,
+		golink.Doc("Writes n numbered lines with fmt.Println, as debugging output would; they appear under the cell and in GoLinkLog. Returns n."),
+		golink.Args("n"))
+	golink.Export("LogDemo", LogDemo,
+		golink.Doc("Writes one log record of every level (Debug, Info, Warn, Error) with golink.Log; see GoLinkLog and GoLinkLogLevel."))
 	golink.Export("Sensor", Sensor,
 		golink.Doc("Simulates a plant sensor read every period seconds: each value is <|\"t\", \"Temperature\", \"Pressure\"|>. Runs until GoStreamStop."),
 		golink.Args("period"))

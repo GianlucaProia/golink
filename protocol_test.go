@@ -25,7 +25,10 @@ func TestProtocolNamesInPaclet(t *testing.T) {
 		string(statusRunning),
 		descName, descArguments, descResults, descCancellable, descStream,
 		descArgumentNames, descDescription,
-		flagTransport, flagLog,
+		flagTransport, flagLog, flagLogLevel,
+		keyLog, keyLogLost, keyLevel, opLog, opLogLevel,
+		recTime, recLevel, recMessage,
+		levelOutput, levelStderr, levelWarn, levelError,
 	}
 	for _, n := range names {
 		if !strings.Contains(wl, strconv.Quote(n)) {

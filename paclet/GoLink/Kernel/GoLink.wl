@@ -7,7 +7,7 @@
 BeginPackage["GoLink`"];
 
 $GoLinkVersion::usage = "$GoLinkVersion is the version of the GoLink paclet.";
-GoLinkStart::usage = "GoLinkStart[\"program\"] starts a Go program built with golink, defines a Wolfram Language symbol for each exported function and returns a GoLinkObject.";
+GoLinkStart::usage = "GoLinkStart[\"program\"] starts a Go program built with golink, defines a Wolfram Language symbol for each exported function and returns a GoLinkObject. Options: \"Transport\" (\"TCP\" or \"ZMQ\"), \"Context\", \"DefineSymbols\", \"LogFile\" (internal log of GoLink in a file), \"LogLevel\" (minimum level of golink.Log: \"Debug\", \"Info\" (default), \"Warn\" or \"Error\") and \"PrintLog\" (True by default: print the output of the program and the Warn and Error records under the evaluating cell).";
 GoCall::usage = "GoCall[link, \"Function\", arg1, arg2, ...] calls an exported Go function. A final argument TimeConstraint -> t limits the call to t seconds.";
 GoFunctions::usage = "GoFunctions[link] lists the exported Go functions with their description, argument names and types, and result types.";
 GoLinkStop::usage = "GoLinkStop[link] closes the link, ends the Go program and removes the symbols it defined.";
@@ -20,6 +20,8 @@ GoStreamData::usage = "GoStreamData[stream] gives the latest values received fro
 GoStreamRead::usage = "GoStreamRead[stream] collects the values waiting in Go right away and returns the latest values. Useful inside a script, when the automatic collection has no chance to run.";
 GoStreamStatus::usage = "GoStreamStatus[stream] gives the state of the stream, the number of values received and lost, and any error.";
 GoStreamStop::usage = "GoStreamStop[stream] stops the stream.";
+GoLinkLog::usage = "GoLinkLog[link] gives the latest log records of the Go program as a Dataset: the lines it wrote on its standard output (level \"Output\") and standard error (\"Stderr\"), and the records of golink.Log (\"Debug\", \"Info\", \"Warn\", \"Error\") with their time and attributes. GoLinkLog[link, n] gives the last n.";
+GoLinkLogLevel::usage = "GoLinkLogLevel[link] gives the minimum level of the records of golink.Log. GoLinkLogLevel[link, \"level\"] sets it: \"Debug\", \"Info\", \"Warn\" or \"Error\".";
 GoStreamObject::usage = "GoStreamObject[...] represents a stream of values produced by a Go function.";
 
 GoLinkStart::start = "The Go program did not start correctly: `1`";
@@ -31,7 +33,7 @@ GoLinkDemoExecutable::nodemo = "No demo program for this platform (`1`).";
 
 Begin["`Private`"];
 
-$GoLinkVersion = "0.4.2";
+$GoLinkVersion = "0.5.0";
 $packageDirectory = DirectoryName[$InputFileName];
 
 $links = <||>;       (* link key -> GoLinkObject *)
@@ -46,13 +48,14 @@ GoLinkGettingStarted[] := With[{nb = FileNameJoin[{ParentDirectory[$packageDirec
   If[FileExistsQ[nb], NotebookOpen[nb], $Failed]];
 
 Options[GoLinkStart] = {"Transport" -> "TCP", "Context" -> Automatic,
-   "DefineSymbols" -> True, "LogFile" -> None};
+   "DefineSymbols" -> True, "LogFile" -> None, "LogLevel" -> "Info", "PrintLog" -> True};
 
 GoLinkStart[exe_String, OptionsPattern[]] := Module[
   {transport = ToUpperCase[OptionValue["Transport"]], proc, line, port, sock, mode, key, link, ctx},
   If[! FileExistsQ[exe], Message[GoLinkStart::nofile, exe]; Return[$Failed]];
   proc = StartProcess[Join[{exe, "-golink-transport", ToLowerCase[transport]},
-     If[StringQ[OptionValue["LogFile"]], {"-golink-log", OptionValue["LogFile"]}, {}]]];
+     If[StringQ[OptionValue["LogFile"]], {"-golink-log", OptionValue["LogFile"]}, {}],
+     If[StringQ[OptionValue["LogLevel"]], {"-golink-log-level", ToLowerCase[OptionValue["LogLevel"]]}, {}]]];
   If[FailureQ[proc], Return[proc]];
   line = ReadLine[proc];
   If[! StringQ[line] || ! StringStartsQ[line, "GOLINK READY"],
@@ -68,8 +71,10 @@ GoLinkStart[exe_String, OptionsPattern[]] := Module[
   ctx = If[OptionValue["Context"] === Automatic, contextFor[exe], OptionValue["Context"]];
   link = GoLinkObject[<|"Key" -> key, "Executable" -> exe, "Process" -> proc,
      "Socket" -> sock, "Transport" -> transport, "Mode" -> mode, "Port" -> port,
-     "Context" -> If[TrueQ[OptionValue["DefineSymbols"]], ctx, None]|>];
+     "Context" -> If[TrueQ[OptionValue["DefineSymbols"]], ctx, None],
+     "PrintLog" -> TrueQ[OptionValue["PrintLog"]]|>];
   $links[key] = link;
+  $logs[key] = {};
   $nextId[key] = 1;
   If[TrueQ[OptionValue["DefineSymbols"]], defineSymbols[link, ctx]];
   link
@@ -192,6 +197,7 @@ request[link : GoLinkObject[_], req_Association, limit_ : Infinity] := Module[
       done = True;
       Throw[Failure["GoLinkError", <|"MessageTemplate" -> "The connection to the Go program was lost."|>]]];
      resp = BinaryDeserialize[raw];
+     If[AssociationQ[resp] && KeyExistsQ[resp, "log"], takeLog[link, resp]];
      Which[
       ! AssociationQ[resp] || resp["id"] =!= id, Null,      (* stale response: discard *)
       ! TrueQ[resp["progress"]], done = True; Throw[resp],  (* final response *)
@@ -203,6 +209,41 @@ request[link : GoLinkObject[_], req_Association, limit_ : Infinity] := Module[
      ]],
    $requestDepth--; If[! done, sendCancel[link, id]]]
   ];
+
+(* ---- log ----
+   Go collects the lines written by the program on its standard output and
+   error, and the records of golink.Log, and sends them with the next message
+   ("log" -> {records}, "logLost" -> k). They are kept here, the latest
+   $logSize per link; the output and the Warn and Error records are printed. *)
+
+$logs = <||>;        (* link key -> latest records *)
+$logSize = 1000;     (* records kept per link *)
+$printLimit = 100;   (* lines printed per message; the rest only in GoLinkLog *)
+
+takeLog[GoLinkObject[a_], resp_Association] := Module[
+  {recs = resp["log"], lost = Lookup[resp, "logLost", 0], all, shown},
+  If[! ListQ[recs], Return[Null]];
+  all = Join[Lookup[$logs, a["Key"], {}], recs];
+  $logs[a["Key"]] = If[Length[all] > $logSize, Take[all, -$logSize], all];
+  If[TrueQ[a["PrintLog"]],
+   shown = Select[recs, MemberQ[{"Output", "Stderr", "Warn", "Error"}, #["Level"]] &];
+   Scan[printRecord, Take[shown, UpTo[$printLimit]]];
+   If[Length[shown] > $printLimit,
+    Print[Style[ToString[Length[shown] - $printLimit] <> " more lines: see GoLinkLog", Gray]]];
+   If[IntegerQ[lost] && lost > 0,
+    Print[Style[ToString[lost] <> " log records dropped in Go: the program wrote faster than they were collected", Gray]]]];
+  ];
+
+(* the attributes of a record, as " key=value" (1.2 s for a Quantity) *)
+attrText[r_] := StringJoin[KeyValueMap[" " <> ToString[#1] <> "=" <> TextString[#2] &,
+    KeyDrop[r, {"Time", "Level", "Message"}]]];
+
+printRecord[r_] := Switch[r["Level"],
+   "Output", Print[r["Message"]],
+   "Stderr", Print[Style[r["Message"], Darker[Orange]]],
+   "Warn", Print[Style["Go Warn: " <> r["Message"] <> attrText[r], Darker[Orange]]],
+   "Error", Print[Style["Go Error: " <> r["Message"] <> attrText[r], Red]],
+   _, Null];
 
 (* ---- streams ----
    Stream values wait in a buffer in Go until the Wolfram Language side
@@ -308,6 +349,17 @@ GoFunctions[link_GoLinkObject] := With[{fs = functionList[link]},
 
 GoLinks[] := Values[$links];
 
+GoLinkLog[link : GoLinkObject[a_], n_ : All] := (
+   Quiet[request[link, <|"op" -> "log"|>, 5]];   (* collects the records still waiting in Go *)
+   Dataset[With[{l = Lookup[$logs, a["Key"], {}]}, If[n === All, l, Take[l, -Min[n, Length[l]]]]]]);
+
+GoLinkLogLevel[link_GoLinkObject, level_String : ""] := Module[{resp},
+  resp = request[link, If[level === "", <|"op" -> "loglevel"|>, <|"op" -> "loglevel", "level" -> level|>], 5];
+  Which[
+   FailureQ[resp], resp,
+   TrueQ[resp["ok"]], resp["result"],
+   True, Failure["GoError", <|"MessageTemplate" -> "`1`", "MessageParameters" -> {resp["error"]}|>]]];
+
 GoLinkStop[link : GoLinkObject[a_]] := (
   Quiet[request[link, <|"op" -> "quit"|>, 2]];
   Scan[If[StringStartsQ[#, a["Key"] <> "/"] && MemberQ[{"Running", "Stopping"}, $streams[#]["Status"]],
@@ -322,6 +374,7 @@ GoLinkStop[link : GoLinkObject[a_]] := (
   KeyDropFrom[$links, a["Key"]];
   KeyDropFrom[$nextId, a["Key"]];
   KeyDropFrom[$buffer, a["Key"]];
+  KeyDropFrom[$logs, a["Key"]];
   Null);
 
 Format[GoLinkObject[a_Association]] :=

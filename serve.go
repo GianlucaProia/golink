@@ -36,6 +36,7 @@ const (
 	flagTransport = "-golink-transport"
 	flagHeartbeat = "-golink-heartbeat"
 	flagLog       = "-golink-log"
+	flagLogLevel  = "-golink-log-level"
 
 	transportTCP = "tcp"
 	transportZMQ = "zmq"
@@ -58,6 +59,9 @@ func Run() {
 	if opt.heartbeat > 0 {
 		heartbeat = opt.heartbeat
 	}
+	if level, ok := parseLevel(opt.logLevel); ok {
+		logLevel.Set(level)
+	}
 	if opt.logFile != "" {
 		// The path comes from the LogFile option of GoLinkStart, chosen by the user who starts the program.
 		if f, err := os.Create(opt.logFile); err == nil { // #nosec G703 G304 -- path chosen by the user
@@ -66,7 +70,8 @@ func Run() {
 	}
 	// the parent closing our stdin (kernel quit, KillProcess) ends the program
 	stdinClosed := func() { os.Exit(0) }
-	if err := serve(opt.transport, os.Stdin, os.Stdout, stdinClosed); err != nil {
+	// after the announcement, the program's own output becomes log records
+	if err := serve(opt.transport, os.Stdin, os.Stdout, stdinClosed, captureOutput); err != nil {
 		fmt.Fprintln(os.Stdout, errorLine, err)
 		os.Exit(1)
 	}
@@ -78,6 +83,7 @@ type options struct {
 	transport string        // -golink-transport tcp|zmq
 	heartbeat time.Duration // -golink-heartbeat <milliseconds>
 	logFile   string        // -golink-log <file>
+	logLevel  string        // -golink-log-level debug|info|warn|error
 }
 
 // parseOptions reads the GoLink settings and ignores every other argument,
@@ -94,14 +100,17 @@ func parseOptions(args []string) options {
 			}
 		case flagLog:
 			opt.logFile = args[i+1]
+		case flagLogLevel:
+			opt.logLevel = args[i+1]
 		}
 	}
 	return opt
 }
 
 // serve announces the port on stdout and serves connections until a quit
-// request. stdinClosed is called when stdin reaches its end.
-func serve(kind string, stdin io.Reader, stdout io.Writer, stdinClosed func()) error {
+// request. ready is called after the announcement; stdinClosed when stdin
+// reaches its end.
+func serve(kind string, stdin io.Reader, stdout io.Writer, stdinClosed, ready func()) error {
 	if kind != transportZMQ && kind != transportTCP {
 		return fmt.Errorf("unknown transport %q", kind)
 	}
@@ -118,6 +127,7 @@ func serve(kind string, stdin io.Reader, stdout io.Writer, stdinClosed func()) e
 	}()
 
 	fmt.Fprintf(stdout, readyLine, kind, port)
+	ready()
 
 	for {
 		c, err := ln.Accept()

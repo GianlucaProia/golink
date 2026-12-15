@@ -95,7 +95,7 @@ func started(t *testing.T, transport string) (port int, done <-chan error) {
 	t.Cleanup(func() { stdinW.Close() })
 	outR, outW := io.Pipe()
 	ch := make(chan error, 1)
-	go func() { ch <- serve(transport, stdinR, outW, func() {}) }()
+	go func() { ch <- serve(transport, stdinR, outW, func() {}, func() {}) }()
 	line, err := bufio.NewReader(outR).ReadString('\n')
 	if err != nil {
 		t.Fatal(err)
@@ -227,7 +227,7 @@ func TestServeAcceptsAgain(t *testing.T) {
 }
 
 func TestServeUnknownTransport(t *testing.T) {
-	if err := serve("udp", strings.NewReader(""), io.Discard, func() {}); err == nil {
+	if err := serve("udp", strings.NewReader(""), io.Discard, func() {}, func() {}); err == nil {
 		t.Fatal("no error")
 	}
 }
@@ -236,7 +236,7 @@ func TestServeStdinClosed(t *testing.T) {
 	// the Wolfram Language side going away closes stdin: the program must end
 	stdinR, stdinW := io.Pipe()
 	closed := make(chan struct{})
-	go serve("tcp", stdinR, io.Discard, func() { close(closed) })
+	go serve("tcp", stdinR, io.Discard, func() { close(closed) }, func() {})
 	time.Sleep(50 * time.Millisecond)
 	stdinW.Close()
 	select {
