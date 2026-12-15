@@ -1,0 +1,158 @@
+package golink
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"os"
+	"strconv"
+	"time"
+)
+
+// defaultHeartbeat is the interval of the progress messages sent while a call
+// runs. GoLinkStart can change it with -golink-heartbeat <milliseconds>.
+const defaultHeartbeat = 50 * time.Millisecond
+
+// heartbeat is the interval in use.
+var heartbeat = defaultHeartbeat
+
+// logger is set by -golink-log <file>; nil disables logging.
+var logger *log.Logger
+
+func logf(format string, args ...any) {
+	if logger != nil {
+		logger.Printf(format, args...)
+	}
+}
+
+// Command-line options passed by GoLinkStart, and the transports.
+const (
+	flagTransport = "-golink-transport"
+	flagHeartbeat = "-golink-heartbeat"
+	flagLog       = "-golink-log"
+
+	transportTCP = "tcp"
+	transportZMQ = "zmq"
+)
+
+// readyLine is the first line the program writes on stdout: GoLinkStart reads
+// the transport and the port from it. errorLine starts the line written
+// instead when the program cannot start.
+const (
+	readyLine = "GOLINK READY %s %d\n"
+	errorLine = "GOLINK ERROR"
+)
+
+// Run serves the exported functions until the Wolfram Language side quits or
+// closes the process's standard input. Command-line settings:
+// -golink-transport tcp|zmq (default tcp) and -golink-log <file>.
+// On a startup error it prints it and exits with status 1.
+func Run() {
+	opt := parseOptions(os.Args[1:])
+	if opt.heartbeat > 0 {
+		heartbeat = opt.heartbeat
+	}
+	if opt.logFile != "" {
+		// The path comes from the LogFile option of GoLinkStart, chosen by the user who starts the program.
+		if f, err := os.Create(opt.logFile); err == nil { // #nosec G703 G304 -- path chosen by the user
+			logger = log.New(f, "", log.Ltime|log.Lmicroseconds)
+		}
+	}
+	// the parent closing our stdin (kernel quit, KillProcess) ends the program
+	stdinClosed := func() { os.Exit(0) }
+	if err := serve(opt.transport, os.Stdin, os.Stdout, stdinClosed); err != nil {
+		fmt.Fprintln(os.Stdout, errorLine, err)
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+// options are the command-line settings that GoLinkStart passes to the program.
+type options struct {
+	transport string        // -golink-transport tcp|zmq
+	heartbeat time.Duration // -golink-heartbeat <milliseconds>
+	logFile   string        // -golink-log <file>
+}
+
+// parseOptions reads the GoLink settings and ignores every other argument,
+// which belongs to the user's program.
+func parseOptions(args []string) options {
+	opt := options{transport: transportTCP}
+	for i := 0; i+1 < len(args); i++ {
+		switch args[i] {
+		case flagTransport:
+			opt.transport = args[i+1]
+		case flagHeartbeat:
+			if ms, err := strconv.Atoi(args[i+1]); err == nil && ms > 0 {
+				opt.heartbeat = time.Duration(ms) * time.Millisecond
+			}
+		case flagLog:
+			opt.logFile = args[i+1]
+		}
+	}
+	return opt
+}
+
+// serve announces the port on stdout and serves connections until a quit
+// request. stdinClosed is called when stdin reaches its end.
+func serve(transport string, stdin io.Reader, stdout io.Writer, stdinClosed func()) error {
+	if transport != transportZMQ && transport != transportTCP {
+		return fmt.Errorf("unknown transport %q", transport)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0") // loopback only
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	go func() {
+		_, _ = io.Copy(io.Discard, bufio.NewReader(stdin))
+		stdinClosed()
+	}()
+
+	fmt.Fprintf(stdout, readyLine, transport, port)
+
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return err
+		}
+		if serveConn(transport, c) {
+			return nil
+		}
+	}
+}
+
+// serveConn answers requests on one connection; it reports whether a quit
+// request was received.
+func serveConn(transport string, c net.Conn) bool {
+	var mc conn
+	if transport == transportTCP {
+		mc = newTCPConn(c)
+	} else {
+		z, err := newZMTPConn(c)
+		if err != nil {
+			logf("handshake failed: %v", err)
+			c.Close()
+			return false
+		}
+		mc = z
+	}
+	defer mc.Close()
+	logf("connection from %v (%s)", c.RemoteAddr(), transport)
+	s := newSession(mc)
+	defer s.cancelAll()
+	for {
+		req, err := mc.Recv()
+		if err != nil {
+			logf("recv: %v", err)
+			return false
+		}
+		if s.handle(req) {
+			return true
+		}
+	}
+}

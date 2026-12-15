@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Unmarshal stores the expression e in the value pointed to by out.
@@ -32,12 +33,24 @@ func UnmarshalWXF(data []byte, out any) error {
 	return Unmarshal(e, out)
 }
 
+// maxQuoted is the length, in bytes, of the longest value quoted in full in a
+// conversion error; longer values are cut and end with "...".
+const maxQuoted = 60
+
 func typeErr(e Expr, t reflect.Type) error {
-	s := InputForm(e)
-	if len(s) > 60 {
-		s = s[:60] + "..."
+	return errorf("cannot convert %s to Go type %s", shorten(InputForm(e), maxQuoted), t)
+}
+
+// shorten cuts s to at most n bytes plus "...", at the start of a character,
+// so that the result is still valid UTF-8.
+func shorten(s string, n int) string {
+	if len(s) <= n {
+		return s
 	}
-	return errorf("cannot convert %s to Go type %s", s, t)
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "..."
 }
 
 // parseBigReal turns "3.14159`20." or "1.5`20.*^30" into a float64.

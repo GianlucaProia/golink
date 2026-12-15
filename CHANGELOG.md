@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+Refactoring of the Go package; the behaviour and the protocol do not change.
+
+- `golink.go` (770 lines) split into `export.go`, `protocol.go`, `session.go`
+  and `serve.go`.
+- Named constants instead of literals: the keys, operations and stream states
+  of the protocol (with a `streamStatus` type), the ZMTP greeting layout,
+  frame flags, socket types and commands, the command-line options, the
+  heartbeat interval and the read buffer size.
+- Calls and streams share one helper to register and release their
+  cancellation; the formatting of argument types is shared by the usage
+  messages and the function list.
+- A test checks that `GoLink.wl` uses the same protocol names as the Go
+  package, so that a name changed on one side only fails in CI.
+- Fixes: the function list read the registry after releasing its lock; an
+  unused WaitGroup removed; a variable named `max` no longer hides the builtin;
+  values quoted in conversion errors are cut at a character boundary, so that
+  the message stays valid UTF-8.
+
+## Unreleased
+
 Development tools only; the paclet does not change.
 
 - Go tests for the transports: TCP framing, the ZMTP handshake for REQ,

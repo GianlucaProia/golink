@@ -243,7 +243,11 @@ concurrency and live data straightforward.
 
 | Path | Contents |
 |---|---|
-| `golink.go`, `transport.go` | the Go package |
+| `export.go` | the Go package: `Export`, `Doc`, `Args`, calling the functions |
+| `protocol.go` | the messages exchanged with the Wolfram Language (keys, operations, stream states) |
+| `session.go` | serving the requests of a connection: calls, streams, cancellation |
+| `serve.go` | `Run`, command-line options, connections |
+| `transport.go` | the two transports: TCP with a length prefix, and ZeroMQ (ZMTP 3.0) |
 | `wxf/` | WXF encoder and decoder, `Marshal`/`Unmarshal` |
 | `cmd/golink-demo/` | the demo program |
 | `paclet/GoLink/` | the Wolfram Language paclet |

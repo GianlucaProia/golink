@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"reflect"
 	"testing"
+	"unicode/utf8"
 )
 
 type point struct {
@@ -106,5 +107,23 @@ func TestUnmarshalNatural(t *testing.T) {
 	if err := Unmarshal(PackedReal64([]float64{1, 2, 3, 4, 5, 6}, 2, 3), &mat); err != nil ||
 		!reflect.DeepEqual(mat, [][]float64{{1, 2, 3}, {4, 5, 6}}) {
 		t.Errorf("matrix: %v %v", mat, err)
+	}
+}
+
+func TestShorten(t *testing.T) {
+	for _, c := range []struct {
+		s    string
+		n    int
+		want string
+	}{
+		{"short", 60, "short"},
+		{"abcdef", 3, "abc..."},
+		{"abè", 3, "ab..."}, // "è" takes bytes 2 and 3: not cut in the middle
+		{"èèè", 4, "èè..."},
+	} {
+		got := shorten(c.s, c.n)
+		if got != c.want || !utf8.ValidString(got) {
+			t.Errorf("shorten(%q, %d) = %q, want %q", c.s, c.n, got, c.want)
+		}
 	}
 }

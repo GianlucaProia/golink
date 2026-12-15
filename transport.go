@@ -20,18 +20,25 @@ type conn interface {
 // maxMessage bounds a single incoming message (1 GiB).
 const maxMessage = 1 << 30
 
+// readBufferSize is the size of the read buffer of a connection.
+const readBufferSize = 64 << 10
+
 // ---------------------------------------------------------------------------
-// Plain TCP with a 4-byte little-endian length prefix (fallback transport).
+// Plain TCP: every message is preceded by its length, 4 bytes little endian.
+
+const lengthPrefixSize = 4
 
 type tcpConn struct {
 	c net.Conn
 	r *bufio.Reader
 }
 
-func newTCPConn(c net.Conn) *tcpConn { return &tcpConn{c: c, r: bufio.NewReaderSize(c, 64<<10)} }
+func newTCPConn(c net.Conn) *tcpConn {
+	return &tcpConn{c: c, r: bufio.NewReaderSize(c, readBufferSize)}
+}
 
 func (t *tcpConn) Recv() ([]byte, error) {
-	var hdr [4]byte
+	var hdr [lengthPrefixSize]byte
 	if _, err := io.ReadFull(t.r, hdr[:]); err != nil {
 		return nil, err
 	}
@@ -49,7 +56,7 @@ func (t *tcpConn) Send(msg []byte) error {
 	if len(msg) > maxMessage {
 		return errors.New("golink: response too large")
 	}
-	out := make([]byte, 4, 4+len(msg))
+	out := make([]byte, lengthPrefixSize, lengthPrefixSize+len(msg))
 	binary.LittleEndian.PutUint32(out, uint32(len(msg))) // #nosec G115 -- at most maxMessage (1 GiB), checked above
 	_, err := t.c.Write(append(out, msg...))
 	return err
@@ -62,10 +69,56 @@ func (t *tcpConn) Close() error { return t.c.Close() }
 // It speaks to a single peer socket of type REQ (replying as REP) or PAIR.
 // Spec: https://rfc.zeromq.org/spec/23/ (ZMTP 3.0) and 37 (ZMTP 3.1).
 
+// Frame flags.
 const (
-	flagMore    = 0x01
-	flagLong    = 0x02
-	flagCommand = 0x04
+	flagMore    = 0x01 // more frames of the same message follow
+	flagLong    = 0x02 // the size takes 8 bytes instead of 1
+	flagCommand = 0x04 // a command (READY, PING...), not message data
+)
+
+// maxShortFrame is the largest body of a frame with a 1-byte size; longer
+// bodies have a size of longSizeLen bytes, big endian.
+const (
+	maxShortFrame = 255
+	longSizeLen   = 8
+)
+
+// Socket types: the peer's (as announced in its READY) and the one GoLink
+// answers with.
+const (
+	socketREQ    = "REQ"    // the peer sends a request, waits for the reply
+	socketREP    = "REP"    //
+	socketDEALER = "DEALER" // the peer sends requests without waiting
+	socketROUTER = "ROUTER" //
+	socketPAIR   = "PAIR"   // one to one, no envelope
+)
+
+// The greeting is 64 bytes: signature (bytes 0-9, 0xFF ... 0x7F), version
+// (10 major, 11 minor), mechanism name padded with zeros (12-31), as-server
+// flag (32) and filler.
+const (
+	greetingSize       = 64
+	signatureFirst     = 0xFF
+	signatureLast      = 0x7F
+	signatureLastIndex = 9
+	versionMajorIndex  = 10
+	versionMinorIndex  = 11
+	mechanismStart     = 12
+	mechanismEnd       = 32
+
+	zmtpMajor     = 3      // ZMTP 3.0
+	zmtpMinor     = 0      //
+	mechanismNULL = "NULL" // no security: the connection is local
+)
+
+// Commands and properties used in the handshake.
+const (
+	cmdReady       = "READY"
+	cmdError       = "ERROR"
+	cmdPing        = "PING"
+	cmdPong        = "PONG"
+	propSocketType = "Socket-Type"
+	propReason     = "_reason" // key of the reason of an ERROR command
 )
 
 type zmtpConn struct {
@@ -75,31 +128,32 @@ type zmtpConn struct {
 }
 
 func greeting() []byte {
-	g := make([]byte, 64)
-	g[0], g[9] = 0xFF, 0x7F // signature
-	g[10], g[11] = 3, 0     // version 3.0
-	copy(g[12:32], "NULL")  // mechanism
-	// g[32] as-server = 0, rest filler
+	g := make([]byte, greetingSize)
+	g[0], g[signatureLastIndex] = signatureFirst, signatureLast
+	g[versionMajorIndex], g[versionMinorIndex] = zmtpMajor, zmtpMinor
+	copy(g[mechanismStart:mechanismEnd], mechanismNULL)
+	// as-server = 0, rest filler
 	return g
 }
 
 func newZMTPConn(c net.Conn) (*zmtpConn, error) {
-	z := &zmtpConn{c: c, r: bufio.NewReaderSize(c, 64<<10)}
+	z := &zmtpConn{c: c, r: bufio.NewReaderSize(c, readBufferSize)}
 	if _, err := c.Write(greeting()); err != nil {
 		return nil, err
 	}
-	var peer [64]byte
+	var peer [greetingSize]byte
 	if _, err := io.ReadFull(z.r, peer[:]); err != nil {
 		return nil, fmt.Errorf("zmtp greeting: %w", err)
 	}
-	if peer[0] != 0xFF || peer[9] != 0x7F {
+	if peer[0] != signatureFirst || peer[signatureLastIndex] != signatureLast {
 		return nil, errors.New("zmtp: peer is not a ZeroMQ socket")
 	}
-	logf("zmtp peer greeting: version %d.%d", peer[10], peer[11])
-	if peer[10] < 3 {
-		return nil, fmt.Errorf("zmtp: unsupported peer version %d.%d", peer[10], peer[11])
+	major, minor := peer[versionMajorIndex], peer[versionMinorIndex]
+	logf("zmtp peer greeting: version %d.%d", major, minor)
+	if major < zmtpMajor {
+		return nil, fmt.Errorf("zmtp: unsupported peer version %d.%d", major, minor)
 	}
-	if mech := string(trimZero(peer[12:32])); mech != "NULL" {
+	if mech := string(trimZero(peer[mechanismStart:mechanismEnd])); mech != mechanismNULL {
 		return nil, fmt.Errorf("zmtp: unsupported security mechanism %q", mech)
 	}
 	// Handshake: read the peer's READY, then answer with a compatible type.
@@ -114,23 +168,23 @@ func newZMTPConn(c net.Conn) (*zmtpConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	if name == "ERROR" {
-		return nil, fmt.Errorf("zmtp: peer error %q", props["_reason"])
+	if name == cmdError {
+		return nil, fmt.Errorf("zmtp: peer error %q", props[propReason])
 	}
-	if name != "READY" {
+	if name != cmdReady {
 		return nil, fmt.Errorf("zmtp: expected READY, got %s", name)
 	}
 	logf("zmtp peer READY: %v", props)
 	var mine string
-	switch props["Socket-Type"] {
-	case "REQ":
-		mine, z.envelope = "REP", true
-	case "DEALER":
-		mine, z.envelope = "ROUTER", false
-	case "PAIR":
-		mine = "PAIR"
+	switch props[propSocketType] {
+	case socketREQ:
+		mine, z.envelope = socketREP, true
+	case socketDEALER:
+		mine, z.envelope = socketROUTER, false
+	case socketPAIR:
+		mine = socketPAIR
 	default:
-		return nil, fmt.Errorf("zmtp: unsupported peer socket type %q", props["Socket-Type"])
+		return nil, fmt.Errorf("zmtp: unsupported peer socket type %q", props[propSocketType])
 	}
 	if err := z.writeFrame(flagCommand, readyCommand(mine), false); err != nil {
 		return nil, err
@@ -147,11 +201,15 @@ func trimZero(b []byte) []byte {
 	return b
 }
 
+// command encodes the body of a command frame: the name preceded by its length.
+func command(name string) []byte {
+	return append([]byte{byte(len(name))}, name...) // #nosec G115 -- a short constant name
+}
+
 func readyCommand(socketType string) []byte {
-	b := []byte{5}
-	b = append(b, "READY"...)
-	b = append(b, byte(len("Socket-Type")))
-	b = append(b, "Socket-Type"...)
+	b := command(cmdReady)
+	b = append(b, byte(len(propSocketType))) // #nosec G115 -- a short constant name
+	b = append(b, propSocketType...)
 	b = binary.BigEndian.AppendUint32(b, uint32(len(socketType))) // #nosec G115 -- a short constant name
 	return append(b, socketType...)
 }
@@ -163,9 +221,9 @@ func parseCommand(body []byte) (string, map[string]string, error) {
 	name := string(body[1 : 1+body[0]])
 	rest := body[1+body[0]:]
 	props := map[string]string{}
-	if name == "ERROR" {
+	if name == cmdError {
 		if len(rest) > 0 && int(rest[0]) <= len(rest)-1 {
-			props["_reason"] = string(rest[1 : 1+rest[0]])
+			props[propReason] = string(rest[1 : 1+rest[0]])
 		}
 		return name, props, nil
 	}
@@ -193,7 +251,7 @@ func (z *zmtpConn) readFrame() (byte, []byte, error) {
 	}
 	var size uint64
 	if flags&flagLong != 0 {
-		var b [8]byte
+		var b [longSizeLen]byte
 		if _, err := io.ReadFull(z.r, b[:]); err != nil {
 			return 0, nil, err
 		}
@@ -228,8 +286,8 @@ func (z *zmtpConn) Recv() ([]byte, error) {
 			return nil, err
 		}
 		if flags&flagCommand != 0 {
-			if name, _, err := parseCommand(body); err == nil && name == "PING" {
-				_ = z.writeFrame(flagCommand, append([]byte{4}, "PONG"...), false)
+			if name, _, err := parseCommand(body); err == nil && name == cmdPing {
+				_ = z.writeFrame(flagCommand, command(cmdPong), false)
 			}
 			continue
 		}
@@ -269,10 +327,10 @@ func frameHeader(flags byte, n int, more bool) []byte {
 	if more {
 		flags |= flagMore
 	}
-	if n > 255 {
+	if n > maxShortFrame {
 		return binary.BigEndian.AppendUint64([]byte{flags | flagLong}, uint64(n))
 	}
-	return []byte{flags, byte(n)} // #nosec G115 -- n <= 255, checked above
+	return []byte{flags, byte(n)} // #nosec G115 -- n <= maxShortFrame, checked above
 }
 
 func (z *zmtpConn) Close() error { return z.c.Close() }
