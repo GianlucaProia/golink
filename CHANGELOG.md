@@ -1,70 +1,69 @@
 # Changelog
 
-## Unreleased
+## 0.4.2 — 2026-12
 
-- `make lint-wl`: static analysis of the Wolfram Language code with
-  CodeInspector (`tools/lint.wl`). It found an unused pattern name in
-  `request` (now `GoLinkObject[_]`), the operator character `\[RightArrow]`
-  inside the usage strings (now built from its character code) and a
-  shadowed `With` variable in the tests.
+Maintenance release: fixes, a refactoring of the Go package, many more tests
+and tools for development. No new features; the protocol and the behaviour do
+not change, and programs built with 0.4.1 keep working with this paclet and
+the other way round.
 
-## Unreleased
+### Fixes
 
-Refactoring of the Go package; the behaviour and the protocol do not change.
+- Values quoted in conversion errors are cut at a character boundary, so that
+  the message sent to the Wolfram Language stays valid UTF-8 (before, a value
+  with accented letters could be cut in the middle of a character).
+- The function list (`GoFunctions`, usage messages) read the registry of
+  exported functions after releasing its lock.
+- `GoLink.wl`: an unused pattern name in `request`, and the operator character
+  `\[RightArrow]` inside the usage strings (now built from its character
+  code); both found by CodeInspector.
+
+### Go package
 
 - `golink.go` (770 lines) split into `export.go`, `protocol.go`, `session.go`
   and `serve.go`; the transports moved to the package `internal/transport`
-  (`tcp.go`, `zmtp.go`), which other modules cannot import, with their tests.
-- Named constants instead of literals: the keys, operations and stream states
-  of the protocol (with a `streamStatus` type), the ZMTP greeting layout,
-  frame flags, socket types and commands, the command-line options, the
-  heartbeat interval and the read buffer size.
-- Calls and streams share one helper to register and release their
-  cancellation; the formatting of argument types is shared by the usage
-  messages and the function list.
+  (`tcp.go`, `zmtp.go`), which other modules cannot import.
+- Named constants instead of literals: keys, operations and stream states of
+  the protocol (with a `streamStatus` type), the ZMTP greeting layout, frame
+  flags, socket types and commands, the command-line options, the heartbeat
+  interval and the read buffer size.
+- Calls and streams share one helper for their cancellation; the formatting of
+  argument types is shared by the usage messages and the function list; an
+  unused WaitGroup removed; a variable named `max` no longer hides the builtin.
+- The two's complement conversions of the WXF codec are collected in
+  `wxf/bits.go`; every intentional case flagged by gosec or staticcheck
+  carries a comment with its reason.
+
+### Tests
+
+- Go tests for the transports (TCP framing; the ZMTP handshake for REQ, DEALER
+  and PAIR peers, long and multi-part frames, PING, malformed input), for
+  `serve` on both transports, and for whole programs started as separate
+  processes, as `GoLinkStart` does (call, quit, stdin closed, log file,
+  unknown transport). Coverage of the Go tests from 68% to 80%.
 - A test checks that `GoLink.wl` uses the same protocol names as the Go
   package, so that a name changed on one side only fails in CI.
-- Fixes: the function list read the registry after releasing its lock; an
-  unused WaitGroup removed; a variable named `max` no longer hides the builtin;
-  values quoted in conversion errors are cut at a character boundary, so that
-  the message stays valid UTF-8.
+- A test of unexported struct fields now really checks them.
 
-## Unreleased
+### Development
 
-Development tools only; the paclet does not change.
-
-- Go tests for the transports: TCP framing, the ZMTP handshake for REQ,
-  DEALER and PAIR peers, long and multi-part frames, PING, malformed input;
-  `serve` end to end on both transports; whole programs started as separate
-  processes (call, quit, stdin closed, log file, unknown transport). Coverage
-  from 68% to 80%.
-- `serve` receives the action for a closed stdin as a parameter and the
-  command-line options are read by `parseOptions`, so that both can be tested;
-  connections are closed through their transport. No change in behaviour.
-- `tools/setmodule` removed: it set the module path once, before the
-  repository existed, and is no longer needed.
-- `make notebook` regenerates the Getting Started notebook from
-  `tools/make_notebook.py`; the script works from any folder and writes Unix
-  line endings. A CI job checks that the committed notebook matches it
-  (`python tools/make_notebook.py --check`).
-- `Makefile` with `make` (demo and paclet), `make test`, `make test-go`,
-  `make test-wl`, `make cover`, `make fmt`, `make quality`, `make security`
-  and `make clean`. The recipes call Go and `wolframscript` directly, so they
-  work with cmd.exe on Windows as well as with sh.
-- `tools/dev`: gofmt check, coverage badge, Wolfram tests badge, clean.
+- `Makefile`: `make` (demo and paclet), `make test`, `make test-go`,
+  `make test-wl`, `make cover`, `make fmt`, `make quality`, `make lint-wl`,
+  `make security`, `make notebook`, `make clean`; it works with cmd.exe on
+  Windows as well as with sh. Helpers in `tools/dev`.
+- `make quality`: gofmt, `go vet`, staticcheck. `make security`: govulncheck
+  and gosec. `make lint-wl`: CodeInspector on the Wolfram Language code.
 - `tools/build_and_test.wl` runs from a terminal with `wolframscript`, with an
-  exit code for the test result and a `paclet` argument to build the archive only.
-- CI, coverage and Wolfram tests badges at the top of the README; the last
-  two are SVG files in `.github/badges`.
+  exit code, and with a `paclet` argument to build the archive only.
+- Coverage and Wolfram tests badges (SVG files written by `make test-go` and
+  `make test-wl`) and the CI badge at the top of the README.
+- The Getting Started notebook is generated by `tools/make_notebook.py`
+  (`make notebook`); a CI job checks that the committed notebook matches it.
+- CI and release use the latest Go release instead of Go 1.24, which no longer
+  receives security fixes; the tests also run once with Go 1.24, the minimum
+  version in `go.mod`.
 - `.gitattributes` keeps Unix line endings; VS Code recommends the Go and
-  Wolfram Language extensions.
-- CI and release workflows use the latest Go release (`stable`) instead of
-  Go 1.24, which no longer receives security fixes; the tests also run once
-  with Go 1.24, the minimum version in `go.mod`.
-- Findings of staticcheck and gosec reviewed: none was a bug. The two's
-  complement conversions of the WXF codec are collected in `wxf/bits.go`, and
-  every intentional case carries a `#nosec` or `lint:ignore` comment with its
-  reason. A test of unexported struct fields now really checks them.
+  Wolfram Language extensions; `tools/setmodule` removed.
 
 ## 0.4.1 — 2026-12
 
