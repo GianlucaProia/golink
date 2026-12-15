@@ -3,11 +3,6 @@
 [![CI](https://github.com/GianlucaProia/golink/actions/workflows/ci.yml/badge.svg)](https://github.com/GianlucaProia/golink/actions/workflows/ci.yml)
 [![Coverage](.github/badges/coverage.svg)](#development)
 [![Wolfram tests](.github/badges/wolfram-tests.svg)](#development)
-[![Release](https://img.shields.io/github/v/release/GianlucaProia/golink)](https://github.com/GianlucaProia/golink/releases/latest)
-[![Go Reference](https://pkg.go.dev/badge/github.com/GianlucaProia/golink.svg)](https://pkg.go.dev/github.com/GianlucaProia/golink)
-[![Go version](https://img.shields.io/github/go-mod/go-version/GianlucaProia/golink)](go.mod)
-[![Mathematica 12.1+](https://img.shields.io/badge/Mathematica-12.1%2B-dd1100)](#install)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Call Go functions from the Wolfram Language, in the style of J/Link.**
 
@@ -255,7 +250,6 @@ concurrency and live data straightforward.
 | `tests/wl/` | Wolfram Language test suite |
 | `tools/build_and_test.wl` | makes the `.paclet`, installs it and runs the tests (from the repository or from the CI artifact) |
 | `tools/builddemo/` | cross-compiles the demo for all platforms |
-| `tools/setmodule/` | changes the Go module path (`go run ./tools/setmodule github.com/<owner>/golink`) |
 | `tools/golden.wl` | generates the WXF reference data used by the Go tests |
 | `tools/make_notebook.py` | generates the Getting Started notebook |
 
@@ -277,6 +271,7 @@ Wolfram Language extensions.
 |---|---|
 | `make` | demo executables for all platforms and `dist/GoLink-<version>.paclet` |
 | `make demo` | only the demo executables, into `paclet/GoLink/Resources/bin` |
+| `make notebook` | regenerates `paclet/GoLink/Examples/GettingStarted.nb` from `tools/make_notebook.py` (needs Python) |
 | `make test` | `test-go` and `test-wl` |
 | `make test-go` | Go tests with coverage; updates the coverage badge |
 | `make test-wl` | builds, installs and tests the paclet with `wolframscript`; updates the Wolfram tests badge |
@@ -309,6 +304,12 @@ folder `GoLink-paclet-folder` as an artifact of the run (GitHub ▸ Actions ▸
 the run ▸ Artifacts). Unzip it and run its `build_and_test.wl`.
 
 Changes to `paclet/GoLink/Kernel/GoLink.wl` alone need no rebuild of the demo.
+
+The Getting Started notebook is generated, not saved from Mathematica, so that
+it stays small and readable on GitHub. To change it, edit the cells in
+`tools/make_notebook.py` and run `make notebook`; the CI checks that the
+committed notebook matches the script. Python is needed only for this (on
+Windows: `winget install Python.Python.3.12`).
 
 ### Making a release
 

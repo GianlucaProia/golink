@@ -9,18 +9,26 @@ GO            ?= go
 WOLFRAMSCRIPT ?= wolframscript
 export WOLFRAMSCRIPT
 
+# Python, only for make notebook
+ifeq ($(OS),Windows_NT)
+PYTHON ?= python
+else
+PYTHON ?= python3
+endif
+
 MODULE   := github.com/GianlucaProia/golink
 COVERPKG := $(MODULE),$(MODULE)/wxf
 # go test -race needs cgo and a C compiler: make test-go RACE=-race
 RACE     ?=
 
 .DEFAULT_GOAL := build
-.PHONY: help build demo paclet test test-go test-wl cover fmt quality security clean
+.PHONY: help build demo paclet notebook test test-go test-wl cover fmt quality security clean
 
 help:
 	$(info make            demo executables and dist/GoLink-VERSION.paclet, same as make build)
 	$(info make demo       demo executables for all platforms into paclet/GoLink/Resources/bin)
 	$(info make paclet     demo, then the .paclet archive in dist/, needs wolframscript)
+	$(info make notebook   regenerates the Getting Started notebook from tools/make_notebook.py, needs Python)
 	$(info make test       test-go and test-wl)
 	$(info make test-go    Go tests with coverage, updates .github/badges/coverage.svg)
 	$(info make test-wl    paclet tests in the Wolfram Language, updates .github/badges/wolfram-tests.svg)
@@ -38,6 +46,9 @@ demo:
 
 paclet: demo
 	$(WOLFRAMSCRIPT) -file tools/build_and_test.wl paclet
+
+notebook:
+	$(PYTHON) tools/make_notebook.py
 
 test: test-go test-wl
 

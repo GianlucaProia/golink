@@ -1,4 +1,18 @@
-"""Generates paclet/GoLink/Examples/GettingStarted.nb."""
+"""Generates paclet/GoLink/Examples/GettingStarted.nb.
+
+The notebook is generated instead of being saved from Mathematica, so that the
+file stays small and readable on GitHub, without the cache, the window settings
+and the change times that the front end adds. Edit the cells here, then run
+
+    make notebook            (or: python tools/make_notebook.py)
+
+    python tools/make_notebook.py --check
+
+only checks that the committed notebook matches this script (the CI runs it).
+"""
+
+import os
+import sys
 
 cells = [
  ("Title", "GoLink \u2014 Getting Started"),
@@ -89,5 +103,22 @@ def esc(t):
     return "".join(c if ord(c) < 128 else "\\:%04x" % ord(c) for c in t)
 
 out = "Notebook[{\n" + ",\n".join('Cell["%s", "%s"]' % (esc(c), k) for k, c in cells) + "\n}]\n"
-open("paclet/GoLink/Examples/GettingStarted.nb", "w", encoding="utf-8").write(out)
-print(len(cells), "cells")
+path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "paclet", "GoLink", "Examples", "GettingStarted.nb")
+path = os.path.normpath(path)
+
+if "--check" in sys.argv[1:]:
+    try:
+        current = open(path, encoding="utf-8").read().replace("\r\n", "\n")
+    except FileNotFoundError:
+        current = None
+    if current != out:
+        print(path, "does not match tools/make_notebook.py: run make notebook and commit the result.\n"
+              "If you changed the notebook in Mathematica, move the changes into tools/make_notebook.py.")
+        sys.exit(1)
+    print(path, "is up to date")
+    sys.exit(0)
+
+# newline="\n": Unix line endings on Windows too, as in the repository
+with open(path, "w", encoding="utf-8", newline="\n") as f:
+    f.write(out)
+print(len(cells), "cells ->", path)

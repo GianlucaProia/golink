@@ -4,6 +4,12 @@
 
 Development tools only; the paclet does not change.
 
+- `tools/setmodule` removed: it set the module path once, before the
+  repository existed, and is no longer needed.
+- `make notebook` regenerates the Getting Started notebook from
+  `tools/make_notebook.py`; the script works from any folder and writes Unix
+  line endings. A CI job checks that the committed notebook matches it
+  (`python tools/make_notebook.py --check`).
 - `Makefile` with `make` (demo and paclet), `make test`, `make test-go`,
   `make test-wl`, `make cover`, `make fmt`, `make quality`, `make security`
   and `make clean`. The recipes call Go and `wolframscript` directly, so they
@@ -11,8 +17,8 @@ Development tools only; the paclet does not change.
 - `tools/dev`: gofmt check, coverage badge, Wolfram tests badge, clean.
 - `tools/build_and_test.wl` runs from a terminal with `wolframscript`, with an
   exit code for the test result and a `paclet` argument to build the archive only.
-- Coverage and Wolfram tests badges in `.github/badges`, plus CI, release, Go
-  reference, Go version, Mathematica version and license badges in the README.
+- CI, coverage and Wolfram tests badges at the top of the README; the last
+  two are SVG files in `.github/badges`.
 - `.gitattributes` keeps Unix line endings; VS Code recommends the Go and
   Wolfram Language extensions.
 - CI and release workflows use the latest Go release (`stable`) instead of
