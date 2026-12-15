@@ -9,6 +9,8 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"github.com/GianlucaProia/golink/internal/transport"
 )
 
 // defaultHeartbeat is the interval of the progress messages sent while a call
@@ -26,6 +28,8 @@ func logf(format string, args ...any) {
 		logger.Printf(format, args...)
 	}
 }
+
+func init() { transport.Logf = logf } // the transports log to the same file
 
 // Command-line options passed by GoLinkStart, and the transports.
 const (
@@ -97,9 +101,9 @@ func parseOptions(args []string) options {
 
 // serve announces the port on stdout and serves connections until a quit
 // request. stdinClosed is called when stdin reaches its end.
-func serve(transport string, stdin io.Reader, stdout io.Writer, stdinClosed func()) error {
-	if transport != transportZMQ && transport != transportTCP {
-		return fmt.Errorf("unknown transport %q", transport)
+func serve(kind string, stdin io.Reader, stdout io.Writer, stdinClosed func()) error {
+	if kind != transportZMQ && kind != transportTCP {
+		return fmt.Errorf("unknown transport %q", kind)
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0") // loopback only
 	if err != nil {
@@ -113,14 +117,14 @@ func serve(transport string, stdin io.Reader, stdout io.Writer, stdinClosed func
 		stdinClosed()
 	}()
 
-	fmt.Fprintf(stdout, readyLine, transport, port)
+	fmt.Fprintf(stdout, readyLine, kind, port)
 
 	for {
 		c, err := ln.Accept()
 		if err != nil {
 			return err
 		}
-		if serveConn(transport, c) {
+		if serveConn(kind, c) {
 			return nil
 		}
 	}
@@ -128,12 +132,12 @@ func serve(transport string, stdin io.Reader, stdout io.Writer, stdinClosed func
 
 // serveConn answers requests on one connection; it reports whether a quit
 // request was received.
-func serveConn(transport string, c net.Conn) bool {
-	var mc conn
-	if transport == transportTCP {
-		mc = newTCPConn(c)
+func serveConn(kind string, c net.Conn) bool {
+	var mc transport.Conn
+	if kind == transportTCP {
+		mc = transport.NewTCP(c)
 	} else {
-		z, err := newZMTPConn(c)
+		z, err := transport.NewZMTP(c)
 		if err != nil {
 			logf("handshake failed: %v", err)
 			c.Close()
@@ -142,7 +146,7 @@ func serveConn(transport string, c net.Conn) bool {
 		mc = z
 	}
 	defer mc.Close()
-	logf("connection from %v (%s)", c.RemoteAddr(), transport)
+	logf("connection from %v (%s)", c.RemoteAddr(), kind)
 	s := newSession(mc)
 	defer s.cancelAll()
 	for {

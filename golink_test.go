@@ -277,13 +277,6 @@ func contains(s, sub string) bool {
 	return false
 }
 
-func TestReadyCommandRoundTrip(t *testing.T) {
-	name, props, err := parseCommand(readyCommand("REP"))
-	if err != nil || name != "READY" || props["Socket-Type"] != "REP" {
-		t.Fatal(name, props, err)
-	}
-}
-
 func TestStream(t *testing.T) {
 	fc := newFake()
 	s := newSession(fc)

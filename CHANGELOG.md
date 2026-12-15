@@ -5,7 +5,8 @@
 Refactoring of the Go package; the behaviour and the protocol do not change.
 
 - `golink.go` (770 lines) split into `export.go`, `protocol.go`, `session.go`
-  and `serve.go`.
+  and `serve.go`; the transports moved to the package `internal/transport`
+  (`tcp.go`, `zmtp.go`), which other modules cannot import, with their tests.
 - Named constants instead of literals: the keys, operations and stream states
   of the protocol (with a `streamStatus` type), the ZMTP greeting layout,
   frame flags, socket types and commands, the command-line options, the

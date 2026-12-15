@@ -1,17 +1,14 @@
-package golink
+package transport
 
 import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
-	"fmt"
 	"io"
 	"net"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/GianlucaProia/golink/wxf"
 )
 
 // The tests in this file talk to the transports over real loopback TCP
@@ -69,7 +66,7 @@ func tcpFrame(msg []byte) []byte {
 
 func TestTCPRoundTrip(t *testing.T) {
 	sc, cc := pair(t)
-	tc := newTCPConn(sc)
+	tc := NewTCP(sc)
 	// 0 bytes, small, just over the 64 KiB read buffer, a few MB
 	sizes := []int{0, 1, 300, 64<<10 + 1, 3 << 20}
 	go func() {
@@ -109,7 +106,7 @@ func TestTCPRoundTrip(t *testing.T) {
 func TestTCPMessagesInOneWrite(t *testing.T) {
 	// several messages in a single TCP segment, and one split in two writes
 	sc, cc := pair(t)
-	tc := newTCPConn(sc)
+	tc := NewTCP(sc)
 	go func() {
 		cc.Write(append(append(tcpFrame([]byte("one")), tcpFrame([]byte("two"))...), tcpFrame([]byte("three"))[:5]...))
 		time.Sleep(20 * time.Millisecond)
@@ -125,7 +122,7 @@ func TestTCPMessagesInOneWrite(t *testing.T) {
 
 func TestTCPRecvErrors(t *testing.T) {
 	cases := map[string][]byte{
-		"too large":        binary.LittleEndian.AppendUint32(nil, maxMessage+1),
+		"too large":        binary.LittleEndian.AppendUint32(nil, MaxMessage+1),
 		"truncated body":   append(binary.LittleEndian.AppendUint32(nil, 10), "12345"...),
 		"truncated header": {1, 0},
 	}
@@ -134,7 +131,7 @@ func TestTCPRecvErrors(t *testing.T) {
 			sc, cc := pair(t)
 			cc.Write(data)
 			cc.Close()
-			if _, err := newTCPConn(sc).Recv(); err == nil {
+			if _, err := NewTCP(sc).Recv(); err == nil {
 				t.Fatal("no error")
 			}
 		})
@@ -190,10 +187,11 @@ func zconnect(t *testing.T, socketType, wantServerType string) (*zmtpConn, *zcli
 	sc, cc := pair(t)
 	cl := &zclient{c: cc, r: bufio.NewReader(cc)}
 	go cc.Write(append(zgreeting(3, "NULL"), zcommand("READY", "Socket-Type", socketType)...))
-	z, err := newZMTPConn(sc)
+	c, err := NewZMTP(sc)
 	if err != nil {
 		t.Fatalf("handshake as %s: %v", socketType, err)
 	}
+	z := c.(*zmtpConn)
 	g := make([]byte, 64)
 	if _, err := io.ReadFull(cl.r, g); err != nil {
 		t.Fatal(err)
@@ -277,7 +275,7 @@ func TestZMTPHandshakeErrors(t *testing.T) {
 				cc.(*net.TCPConn).CloseWrite()
 				io.Copy(io.Discard, cc)
 			}()
-			if _, err := newZMTPConn(sc); err == nil {
+			if _, err := NewZMTP(sc); err == nil {
 				t.Fatal("handshake succeeded")
 			}
 		})
@@ -285,7 +283,7 @@ func TestZMTPHandshakeErrors(t *testing.T) {
 	// the reason of an ERROR command is reported
 	sc, cc := pair(t)
 	go cc.Write(cases["ERROR command"])
-	if _, err := newZMTPConn(sc); err == nil || !strings.Contains(err.Error(), "reason") {
+	if _, err := NewZMTP(sc); err == nil || !strings.Contains(err.Error(), "reason") {
 		t.Errorf("ERROR command: %v", err)
 	}
 }
@@ -361,7 +359,7 @@ func TestZMTPRecvErrors(t *testing.T) {
 	})
 	t.Run("frame too large", func(t *testing.T) {
 		z, cl := zconnect(t, "PAIR", "PAIR")
-		go cl.c.Write(binary.BigEndian.AppendUint64([]byte{0x02}, maxMessage+1))
+		go cl.c.Write(binary.BigEndian.AppendUint64([]byte{0x02}, MaxMessage+1))
 		if _, err := z.Recv(); err == nil {
 			t.Fatal("no error")
 		}
@@ -375,185 +373,9 @@ func TestZMTPRecvErrors(t *testing.T) {
 	})
 }
 
-// ---------------------------------------------------------------------------
-// serve: the whole program as the Wolfram Language side sees it.
-
-// started runs serve in the background and returns the port it announced.
-// stdin stays open until the test ends.
-func started(t *testing.T, transport string) (port int, done <-chan error) {
-	t.Helper()
-	stdinR, stdinW := io.Pipe()
-	t.Cleanup(func() { stdinW.Close() })
-	outR, outW := io.Pipe()
-	ch := make(chan error, 1)
-	go func() { ch <- serve(transport, stdinR, outW, func() {}) }()
-	line, err := bufio.NewReader(outR).ReadString('\n')
-	if err != nil {
-		t.Fatal(err)
-	}
-	var tr string
-	if _, err := fmt.Sscanf(line, "GOLINK READY %s %d\n", &tr, &port); err != nil || tr != transport {
-		t.Fatalf("announcement %q: %v", line, err)
-	}
-	go io.Copy(io.Discard, outR)
-	return port, ch
-}
-
-func wantDone(t *testing.T, done <-chan error) {
-	t.Helper()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("serve returned %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("serve did not end after quit")
-	}
-}
-
-func quitReq() []byte {
-	b, _ := wxf.Serialize(wxf.Association{{Key: wxf.String("op"), Value: wxf.String("quit")}})
-	return b
-}
-
-// result deserializes a response and returns its "result" (or "error").
-func result(t *testing.T, msg []byte) (ok bool, val string) {
-	t.Helper()
-	e, err := wxf.Deserialize(msg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := e.(wxf.Association)
-	okv, _ := lookup(a, "ok")
-	if okv == wxf.Symbol("True") {
-		r, _ := lookup(a, "result")
-		return true, wxf.InputForm(r)
-	}
-	r, _ := lookup(a, "error")
-	return false, wxf.InputForm(r)
-}
-
-func TestServeTCP(t *testing.T) {
-	port, done := started(t, "tcp")
-	c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	r := newTCPConn(c)
-	call := func(m []byte) []byte {
-		if _, err := c.Write(tcpFrame(m)); err != nil {
-			t.Fatal(err)
-		}
-		for {
-			resp, err := r.Recv()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Contains(resp, []byte("progress")) {
-				return resp
-			}
-		}
-	}
-	if ok, v := result(t, call(req("call", 1, "add", wxf.Integer(2), wxf.Integer(3)))); !ok || v != "5." {
-		t.Errorf("add: %v %s", ok, v)
-	}
-	if ok, v := result(t, call(req("call", 2, "nosuchfunction"))); ok || !strings.Contains(v, "nosuchfunction") {
-		t.Errorf("unknown function: %v %s", ok, v)
-	}
-	c.Write(tcpFrame(quitReq()))
-	wantDone(t, done)
-}
-
-func TestServeZMQ(t *testing.T) {
-	port, done := started(t, "zmq")
-	c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	c.SetDeadline(time.Now().Add(10 * time.Second))
-	cl := &zclient{c: c, r: bufio.NewReader(c)}
-	c.Write(append(zgreeting(3, "NULL"), zcommand("READY", "Socket-Type", "DEALER")...))
-	io.ReadFull(cl.r, make([]byte, 64+len(zcommand("READY", "Socket-Type", "ROUTER"))))
-	c.Write(zframe(req("call", 1, "add", wxf.Integer(20), wxf.Integer(22)), false))
-	for {
-		_, body := cl.readFrame(t)
-		if bytes.Contains(body, []byte("progress")) {
-			continue
-		}
-		if ok, v := result(t, body); !ok || v != "42." {
-			t.Fatalf("add: %v %s", ok, v)
-		}
-		break
-	}
-	c.Write(zframe(quitReq(), false))
-	wantDone(t, done)
-}
-
-func TestServeAcceptsAgain(t *testing.T) {
-	// a connection that ends without quit, or a failed ZMTP handshake, does
-	// not stop the program: it accepts the next connection
-	for _, transport := range []string{"tcp", "zmq"} {
-		t.Run(transport, func(t *testing.T) {
-			port, done := started(t, transport)
-			addr := fmt.Sprintf("127.0.0.1:%d", port)
-			c, err := net.Dial("tcp", addr)
-			if err != nil {
-				t.Fatal(err)
-			}
-			c.Write([]byte("garbage that is neither a length nor a greeting...............................................")) // 96 bytes
-			c.Close()
-			c2, err := net.Dial("tcp", addr)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer c2.Close()
-			if transport == "tcp" {
-				c2.Write(tcpFrame(quitReq()))
-			} else {
-				c2.Write(append(append(zgreeting(3, "NULL"), zcommand("READY", "Socket-Type", "PAIR")...), zframe(quitReq(), false)...))
-			}
-			wantDone(t, done)
-		})
-	}
-}
-
-func TestServeUnknownTransport(t *testing.T) {
-	if err := serve("udp", strings.NewReader(""), io.Discard, func() {}); err == nil {
-		t.Fatal("no error")
-	}
-}
-
-func TestServeStdinClosed(t *testing.T) {
-	// the Wolfram Language side going away closes stdin: the program must end
-	stdinR, stdinW := io.Pipe()
-	closed := make(chan struct{})
-	go serve("tcp", stdinR, io.Discard, func() { close(closed) })
-	time.Sleep(50 * time.Millisecond)
-	stdinW.Close()
-	select {
-	case <-closed:
-	case <-time.After(5 * time.Second):
-		t.Fatal("stdinClosed not called")
-	}
-}
-
-func TestParseOptions(t *testing.T) {
-	for _, c := range []struct {
-		args []string
-		want options
-	}{
-		{nil, options{transport: "tcp"}},
-		{[]string{"-golink-transport", "zmq"}, options{transport: "zmq"}},
-		{[]string{"-v", "-golink-heartbeat", "20", "-golink-log", "log.txt", "file.csv"},
-			options{transport: "tcp", heartbeat: 20 * time.Millisecond, logFile: "log.txt"}},
-		{[]string{"-golink-heartbeat", "abc"}, options{transport: "tcp"}},
-		{[]string{"-golink-heartbeat", "-5"}, options{transport: "tcp"}},
-		{[]string{"-golink-transport"}, options{transport: "tcp"}}, // value missing
-	} {
-		if got := parseOptions(c.args); got != c.want {
-			t.Errorf("parseOptions(%q) = %+v, want %+v", c.args, got, c.want)
-		}
+func TestReadyCommandRoundTrip(t *testing.T) {
+	name, props, err := parseCommand(readyCommand("REP"))
+	if err != nil || name != "READY" || props["Socket-Type"] != "REP" {
+		t.Fatal(name, props, err)
 	}
 }

@@ -1,4 +1,4 @@
-package golink
+package transport
 
 import (
 	"bufio"
@@ -9,62 +9,6 @@ import (
 	"net"
 )
 
-// conn is a message-oriented connection: every Recv returns one whole
-// request, every Send writes one whole response.
-type conn interface {
-	Recv() ([]byte, error)
-	Send([]byte) error
-	Close() error
-}
-
-// maxMessage bounds a single incoming message (1 GiB).
-const maxMessage = 1 << 30
-
-// readBufferSize is the size of the read buffer of a connection.
-const readBufferSize = 64 << 10
-
-// ---------------------------------------------------------------------------
-// Plain TCP: every message is preceded by its length, 4 bytes little endian.
-
-const lengthPrefixSize = 4
-
-type tcpConn struct {
-	c net.Conn
-	r *bufio.Reader
-}
-
-func newTCPConn(c net.Conn) *tcpConn {
-	return &tcpConn{c: c, r: bufio.NewReaderSize(c, readBufferSize)}
-}
-
-func (t *tcpConn) Recv() ([]byte, error) {
-	var hdr [lengthPrefixSize]byte
-	if _, err := io.ReadFull(t.r, hdr[:]); err != nil {
-		return nil, err
-	}
-	n := binary.LittleEndian.Uint32(hdr[:])
-	logf("tcp message: size=%d", n)
-	if n > maxMessage {
-		return nil, fmt.Errorf("golink: message of %d bytes exceeds the limit", n)
-	}
-	buf := make([]byte, n)
-	_, err := io.ReadFull(t.r, buf)
-	return buf, err
-}
-
-func (t *tcpConn) Send(msg []byte) error {
-	if len(msg) > maxMessage {
-		return errors.New("golink: response too large")
-	}
-	out := make([]byte, lengthPrefixSize, lengthPrefixSize+len(msg))
-	binary.LittleEndian.PutUint32(out, uint32(len(msg))) // #nosec G115 -- at most maxMessage (1 GiB), checked above
-	_, err := t.c.Write(append(out, msg...))
-	return err
-}
-
-func (t *tcpConn) Close() error { return t.c.Close() }
-
-// ---------------------------------------------------------------------------
 // Minimal ZMTP 3.0 server (ZeroMQ wire protocol, NULL security mechanism).
 // It speaks to a single peer socket of type REQ (replying as REP) or PAIR.
 // Spec: https://rfc.zeromq.org/spec/23/ (ZMTP 3.0) and 37 (ZMTP 3.1).
@@ -136,7 +80,9 @@ func greeting() []byte {
 	return g
 }
 
-func newZMTPConn(c net.Conn) (*zmtpConn, error) {
+// NewZMTP does the ZMTP handshake as the peer of a REQ, DEALER or PAIR socket
+// and returns the connection.
+func NewZMTP(c net.Conn) (Conn, error) {
 	z := &zmtpConn{c: c, r: bufio.NewReaderSize(c, readBufferSize)}
 	if _, err := c.Write(greeting()); err != nil {
 		return nil, err
@@ -149,7 +95,7 @@ func newZMTPConn(c net.Conn) (*zmtpConn, error) {
 		return nil, errors.New("zmtp: peer is not a ZeroMQ socket")
 	}
 	major, minor := peer[versionMajorIndex], peer[versionMinorIndex]
-	logf("zmtp peer greeting: version %d.%d", major, minor)
+	Logf("zmtp peer greeting: version %d.%d", major, minor)
 	if major < zmtpMajor {
 		return nil, fmt.Errorf("zmtp: unsupported peer version %d.%d", major, minor)
 	}
@@ -174,7 +120,7 @@ func newZMTPConn(c net.Conn) (*zmtpConn, error) {
 	if name != cmdReady {
 		return nil, fmt.Errorf("zmtp: expected READY, got %s", name)
 	}
-	logf("zmtp peer READY: %v", props)
+	Logf("zmtp peer READY: %v", props)
 	var mine string
 	switch props[propSocketType] {
 	case socketREQ:
@@ -263,7 +209,7 @@ func (z *zmtpConn) readFrame() (byte, []byte, error) {
 		}
 		size = uint64(b)
 	}
-	if size > maxMessage {
+	if size > MaxMessage {
 		return 0, nil, fmt.Errorf("zmtp: frame of %d bytes exceeds the limit", size)
 	}
 	body := make([]byte, size)
@@ -292,7 +238,7 @@ func (z *zmtpConn) Recv() ([]byte, error) {
 			continue
 		}
 		frames = append(frames, body)
-		logf("zmtp frame: flags=%#x size=%d", flags, len(body))
+		Logf("zmtp frame: flags=%#x size=%d", flags, len(body))
 		if flags&flagMore == 0 {
 			break
 		}

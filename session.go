@@ -7,19 +7,20 @@ import (
 	"sync"
 	"time"
 
+	"github.com/GianlucaProia/golink/internal/transport"
 	"github.com/GianlucaProia/golink/wxf"
 )
 
 // session serves the requests of one connection.
 type session struct {
-	mc      conn
+	mc      transport.Conn
 	writeMu sync.Mutex // one response at a time on the connection
 	mu      sync.Mutex // guards running and streams
 	running map[int64]context.CancelFunc
 	streams map[int64]*stream
 }
 
-func newSession(mc conn) *session {
+func newSession(mc transport.Conn) *session {
 	return &session{mc: mc, running: map[int64]context.CancelFunc{}, streams: map[int64]*stream{}}
 }
 

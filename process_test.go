@@ -110,13 +110,10 @@ func TestProcessCallAndQuit(t *testing.T) {
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(10 * time.Second))
-	tc := newTCPConn(c)
+	r := bufio.NewReader(c)
 	c.Write(tcpFrame(req("call", 1, "add", wxf.Integer(40), wxf.Integer(2))))
 	for {
-		resp, err := tc.Recv()
-		if err != nil {
-			t.Fatal(err)
-		}
+		resp := readTCP(t, r)
 		if bytes.Contains(resp, []byte("progress")) {
 			continue
 		}
@@ -139,7 +136,7 @@ func TestProcessZMQ(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	c.Write(append(append(zgreeting(3, "NULL"), zcommand("READY", "Socket-Type", "PAIR")...), zframe(quitReq(), false)...))
+	c.Write(append(append(zgreeting(), zcommand("READY", "Socket-Type", "PAIR")...), zframe(quitReq())...))
 	if code := p.exitCode(t); code != 0 {
 		t.Errorf("exit code %d after quit", code)
 	}

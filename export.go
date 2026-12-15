@@ -19,8 +19,8 @@
 // The package is split in four files: export.go (registering and calling the
 // functions), protocol.go (the messages exchanged with the Wolfram Language),
 // session.go (serving the requests of one connection) and serve.go (the
-// program: Run, command-line options, connections). transport.go holds the
-// two transports, plain TCP and ZeroMQ.
+// program: Run, command-line options, connections). The two transports,
+// plain TCP and ZeroMQ, are in the package internal/transport.
 package golink
 
 import (

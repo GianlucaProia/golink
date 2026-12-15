@@ -17,7 +17,7 @@ PYTHON ?= python3
 endif
 
 MODULE   := github.com/GianlucaProia/golink
-COVERPKG := $(MODULE),$(MODULE)/wxf
+COVERPKG := $(MODULE),$(MODULE)/wxf,$(MODULE)/internal/transport
 # go test -race needs cgo and a C compiler: make test-go RACE=-race
 RACE     ?=
 

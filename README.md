@@ -247,7 +247,7 @@ concurrency and live data straightforward.
 | `protocol.go` | the messages exchanged with the Wolfram Language (keys, operations, stream states) |
 | `session.go` | serving the requests of a connection: calls, streams, cancellation |
 | `serve.go` | `Run`, command-line options, connections |
-| `transport.go` | the two transports: TCP with a length prefix, and ZeroMQ (ZMTP 3.0) |
+| `internal/transport/` | the two transports, usable only inside GoLink: TCP with a length prefix (`tcp.go`) and ZeroMQ, ZMTP 3.0 (`zmtp.go`) |
 | `wxf/` | WXF encoder and decoder, `Marshal`/`Unmarshal` |
 | `cmd/golink-demo/` | the demo program |
 | `paclet/GoLink/` | the Wolfram Language paclet |
@@ -295,7 +295,8 @@ Wolfram Language extensions.
 The two badges `coverage` and `Wolfram tests` are SVG files in
 `.github/badges`, written by `make test-go` and `make test-wl` on your computer:
 commit them together with the change they measure. The coverage counts the
-statements of the packages `golink` and `wxf` covered by the Go tests,
+statements of the packages `golink`, `wxf` and `internal/transport` covered by
+the Go tests,
 including the transports (over real loopback connections, with a ZMTP peer
 written from the specification) and whole GoLink programs started as separate
 processes, as `GoLinkStart` does. The Wolfram Language tests are not counted.
