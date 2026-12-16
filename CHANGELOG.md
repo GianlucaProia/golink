@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.7.1 — 2026-12
+
+Wolfram Language 15.0: no more crashes at the first connection, fast TCP
+writes. In 12.1 nothing changes.
+
+- Before its first connection GoLink opens and closes a listening socket, once
+  per kernel, from version 13. In Wolfram Language 15.0 on Windows the first
+  socket connection of a kernel crashed the kernel about once in seven times
+  (0 crashes in 70 fresh kernels with this, against 10 without).
+- TCP messages are written with `SocketWriteMessage`, in blocks of 1 MB, when
+  it exists: in 15.0 `BinaryWrite` on a TCP socket writes about 130 KB/s, so an
+  8 MB argument took about a minute or hung. If `SocketWriteMessage` fails,
+  the link goes back to `BinaryWrite`.
+- The 8 MB round-trip test fails above 20 s, so a slowdown like this one shows
+  up as a failure.
+- README: known limitations of Wolfram Language 15.0, and tested versions.
+- `make test-wl`, `make paclet` and `make lint-wl` accept `WL=<version>` to
+  run on an installed version of the Wolfram Language, such as `WL=12.1`,
+  instead of the one `wolframscript` chooses. The version is looked for in
+  the standard folders of Mathematica, Wolfram and the Wolfram Engine;
+  `WOLFRAM_DIR` and `KERNEL` change the folder or give the full path of the
+  kernel. `make test-wl` deletes the results of the previous run first, so a
+  run that stops early is reported as such.
+
 ## 0.7.0 — 2026-12
 
 Print level for the logs, and a new Getting Started notebook.

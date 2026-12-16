@@ -9,6 +9,27 @@ GO            ?= go
 WOLFRAMSCRIPT ?= wolframscript
 export WOLFRAMSCRIPT
 
+# The Wolfram targets use the kernel chosen by wolframscript. WL picks an
+# installed version instead, looked for in the standard folders of Mathematica,
+# Wolfram and the Wolfram Engine:
+#   make test-wl WL=12.1
+#   make test-wl WL=15.0
+# For an installation elsewhere set WOLFRAM_DIR to the folder that holds the
+# version folders, or KERNEL to the full path of the kernel executable.
+WL          ?=
+WOLFRAM_DIR ?=
+ifneq ($(WL),)
+ifeq ($(origin KERNEL),undefined)
+KERNEL := $(shell $(GO) run ./tools/dev kernel "$(WL)" "$(WOLFRAM_DIR)")
+ifeq ($(strip $(KERNEL)),)
+$(error Wolfram Language $(WL) not found: see go run ./tools/dev kernel $(WL), or set WOLFRAM_DIR or KERNEL)
+endif
+endif
+endif
+KERNEL ?=
+export KERNEL
+LOCAL := $(if $(KERNEL),-local "$(KERNEL)")
+
 # Python, only for make notebook
 ifeq ($(OS),Windows_NT)
 PYTHON ?= python
@@ -38,6 +59,7 @@ help:
 	$(info make lint-wl    CodeInspector on the Wolfram Language code, needs wolframscript)
 	$(info make security   govulncheck for known vulnerabilities, gosec for code analysis)
 	$(info make clean      removes dist/, coverage files, demo executables and test results)
+	$(info Wolfram targets on an installed version: make test-wl WL=12.1 (or KERNEL=path of the kernel))
 	@cd .
 
 build: paclet
@@ -46,7 +68,7 @@ demo:
 	$(GO) run ./tools/builddemo
 
 paclet: demo
-	$(WOLFRAMSCRIPT) -file tools/build_and_test.wl paclet
+	$(WOLFRAMSCRIPT) -file tools/build_and_test.wl $(LOCAL) paclet
 
 notebook:
 	$(PYTHON) tools/make_notebook.py
@@ -72,7 +94,7 @@ quality:
 	$(GO) run honnef.co/go/tools/cmd/staticcheck@latest ./...
 
 lint-wl:
-	$(WOLFRAMSCRIPT) -file tools/lint.wl
+	$(WOLFRAMSCRIPT) -file tools/lint.wl $(LOCAL)
 
 security:
 	$(GO) run golang.org/x/vuln/cmd/govulncheck@latest ./...

@@ -156,7 +156,9 @@ runTests[transport_] := Module[{link, x, t, s, d, n, st, samples, big},
   log["      latency per call: " <> ms[t]];
   big = RandomReal[1, 10^6];
   {t, x} = AbsoluteTiming[call["Mirror"][big]];
-  check["8 MB round trip identical (" <> ms[t] <> ")", x === big];
+  (* a wide limit: 0.2-1 s in 12.1, but 50 s and more with the slow socket
+     writes of 15.0 before GoLink 0.7.1 *)
+  check["8 MB round trip identical, under 20 s (" <> ms[t] <> ")", x === big && t < 20];
 
   GoLinkStop[link];
   check["GoLinkStop removes the symbols", Names["GolinkDemo`*"] === {}];

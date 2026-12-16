@@ -36,7 +36,7 @@ GoLinkDemoExecutable::nodemo = "No demo program for this platform (`1`).";
 
 Begin["`Private`"];
 
-$GoLinkVersion = "0.7.0";
+$GoLinkVersion = "0.7.1";
 $packageDirectory = DirectoryName[$InputFileName];
 
 $links = <||>;       (* link key -> GoLinkObject *)
@@ -67,6 +67,7 @@ GoLinkStart[exe_String, OptionsPattern[]] := Module[
    Quiet[KillProcess[proc]];
    Message[GoLinkStart::start, line]; Return[$Failed]];
   port = ToExpression[Last[StringSplit[line]]];
+  warmUpSockets[];
   {sock, mode} = connect[transport, port];
   If[sock === $Failed,
    Quiet[KillProcess[proc]];
@@ -94,6 +95,16 @@ connect["ZMQ", port_] := Catch[
      If[Head[s] === SocketObject, Throw[{s, m}]]],
     {m, {"ZMQ_DEALER", "ZMQ_REQ"}}];
    {$Failed, None}];
+(* In Wolfram Language 15.0 on Windows the first socket connection of a
+   kernel crashes the kernel about once in seven times, with TCP and, more
+   rarely, ZMQ. Opening and closing a listening socket first prevents it
+   (0 crashes in 70 fresh kernels, against 10). Done once per kernel, only
+   from version 13: 12.1 never showed the crash. *)
+$socketsWarm = False;
+warmUpSockets[] := If[! $socketsWarm,
+   If[$VersionNumber >= 13, Quiet[Close[SocketOpen[Automatic]]]];
+   $socketsWarm = True];
+
 connect["TCP", port_] := Module[{s = Quiet[SocketConnect[{"127.0.0.1", port}, "TCP"]]},
   If[Head[s] === SocketObject, {s, "TCP"}, {$Failed, None}]];
 connect[_, _] := {$Failed, None};
@@ -150,7 +161,25 @@ zmqWrite[sock_, bytes_] := If[Names["ZeroMQLink`ZMQSocketWriteMessage"] =!= {},
 
 send[GoLinkObject[a_], bytes_ByteArray] := Switch[a["Transport"],
    "ZMQ", zmqWrite[a["Socket"], bytes],
-   "TCP", BinaryWrite[a["Socket"], Join[le32[Length[bytes]], bytes]]];
+   "TCP", tcpWrite[a["Key"], a["Socket"], Join[le32[Length[bytes]], bytes]]];
+
+(* In Wolfram Language 15.0 BinaryWrite on a TCP socket costs a few ms per
+   call plus ~7.5 us per byte (64 KB take half a second, 8 MB hang), while
+   SocketWriteMessage writes 1 MB in ~50 ms. SocketWriteMessage is
+   experimental and documented for web sockets only, so it is used when it
+   exists, in blocks of 1 MB, and if it ever fails the link goes back to
+   BinaryWrite for good, from the block that failed. In 12.1 it does not
+   exist and BinaryWrite is fast. *)
+$hasSocketWrite = Names["System`SocketWriteMessage"] =!= {};
+$writeBlock = 2^20;
+$fastWrite = <||>;   (* link key -> False once SocketWriteMessage failed *)
+tcpWrite[key_, sock_, all_ByteArray] := Module[{n = Length[all], i = 1, r},
+  If[$hasSocketWrite && Lookup[$fastWrite, key, True],
+   While[i <= n,
+    r = Quiet[Check[Symbol["SocketWriteMessage"][sock, all[[i ;; Min[i + $writeBlock - 1, n]]]], $Failed]];
+    If[r =!= Null, $fastWrite[key] = False; Break[]];   (* Null when it worked *)
+    i += $writeBlock]];
+  If[i <= n, BinaryWrite[sock, If[i == 1, all, all[[i ;;]]]]]];
 
 receive[link : GoLinkObject[a_]] := Switch[a["Transport"],
    "ZMQ", SocketReadMessage[a["Socket"]],
@@ -406,6 +435,7 @@ GoLinkStop[link : GoLinkObject[a_]] := (
   KeyDropFrom[$links, a["Key"]];
   KeyDropFrom[$nextId, a["Key"]];
   KeyDropFrom[$buffer, a["Key"]];
+  KeyDropFrom[$fastWrite, a["Key"]];
   KeyDropFrom[$logs, a["Key"]];
   Null);
 

@@ -5,6 +5,7 @@
 //	go run ./tools/dev fmtcheck                      fail if a .go file is not gofmt-formatted
 //	go run ./tools/dev coverage <profile> <badge>    print the coverage and write its badge
 //	go run ./tools/dev test-wl <badge>               run the Wolfram Language tests, write their badge
+//	go run ./tools/dev kernel <version> [dir]        print the path of an installed Wolfram kernel
 //	go run ./tools/dev clean                         remove build and test outputs
 package main
 
@@ -18,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -40,6 +42,15 @@ func main() {
 			usage()
 		}
 		err = testWL(os.Args[2])
+	case "kernel":
+		if len(os.Args) < 3 || len(os.Args) > 4 {
+			usage()
+		}
+		dir := ""
+		if len(os.Args) == 4 {
+			dir = os.Args[3]
+		}
+		err = kernel(os.Args[2], dir)
 	case "clean":
 		err = clean()
 	default:
@@ -52,7 +63,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: go run ./tools/dev fmtcheck | coverage <profile> <badge.svg> | test-wl <badge.svg> | clean")
+	fmt.Fprintln(os.Stderr, "usage: go run ./tools/dev fmtcheck | coverage <profile> <badge.svg> | test-wl <badge.svg> | kernel <version> [dir] | clean")
 	os.Exit(2)
 }
 
@@ -163,24 +174,36 @@ func coverage(profile, badge string) error {
 }
 
 // testWL runs tools/build_and_test.wl with wolframscript (WOLFRAMSCRIPT
-// overrides the command), then writes a badge from the summary line of
-// tests/wl/golink_tests_results.txt. It fails if the tests failed.
+// overrides the command, KERNEL chooses the kernel), then writes a badge from
+// the summary line of tests/wl/golink_tests_results.txt. It fails if the
+// tests failed.
 func testWL(badge string) error {
 	ws := strings.Trim(os.Getenv("WOLFRAMSCRIPT"), `"' `)
 	if ws == "" {
 		ws = "wolframscript"
 	}
-	cmd := exec.Command(ws, "-file", filepath.Join("tools", "build_and_test.wl"))
+	args := []string{"-file", filepath.Join("tools", "build_and_test.wl")}
+	if kernel := strings.Trim(os.Getenv("KERNEL"), `"' `); kernel != "" {
+		if _, err := os.Stat(kernel); err != nil {
+			return fmt.Errorf("kernel not found: %s (set WL to an installed version, or WOLFRAM_DIR or KERNEL)", kernel)
+		}
+		args = append(args, "-local", kernel)
+	}
+	// the results of an earlier run must not pass for these
+	results := filepath.Join("tests", "wl", "golink_tests_results.txt")
+	if err := os.Remove(results); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	cmd := exec.Command(ws, args...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	runErr := cmd.Run()
 	if _, ok := runErr.(*exec.Error); ok {
 		return fmt.Errorf("cannot run %s: %v (install it or set WOLFRAMSCRIPT to its path)", ws, runErr)
 	}
-	results := filepath.Join("tests", "wl", "golink_tests_results.txt")
 	data, err := os.ReadFile(results)
 	if err != nil {
 		if runErr != nil {
-			return fmt.Errorf("wolframscript: %v", runErr)
+			return fmt.Errorf("the tests did not finish (wolframscript: %v)", runErr)
 		}
 		return err
 	}
@@ -197,10 +220,47 @@ func testWL(badge string) error {
 	if err := writeBadge(badge, "Wolfram tests", value, color); err != nil {
 		return err
 	}
-	if runErr != nil || fail > 0 {
+	if runErr != nil {
+		return fmt.Errorf("tests in the Wolfram Language: %d passed, %d failed, but wolframscript ended with an error: %v", pass, fail, runErr)
+	}
+	if fail > 0 {
 		return fmt.Errorf("tests in the Wolfram Language: %d passed, %d failed", pass, fail)
 	}
 	return nil
+}
+
+// kernelCandidates lists where the kernel of a version may be installed: in
+// dir if given, otherwise in the standard folders of Mathematica, Wolfram
+// (the name of Mathematica since 14.1) and the Wolfram Engine.
+func kernelCandidates(goos, version, dir string) []string {
+	exe := filepath.Join("Executables", "WolframKernel")
+	bases := []string{"/usr/local/Wolfram/Mathematica", "/usr/local/Wolfram/Wolfram", "/usr/local/Wolfram/WolframEngine"}
+	if goos == "windows" {
+		exe = "WolframKernel.exe"
+		root := `C:\Program Files\Wolfram Research`
+		bases = []string{root + `\Mathematica`, root + `\Wolfram`, root + `\Wolfram Engine`}
+	}
+	if dir != "" {
+		bases = []string{dir}
+	}
+	var out []string
+	for _, b := range bases {
+		out = append(out, filepath.Join(b, version, exe))
+	}
+	return out
+}
+
+// kernel prints the path of the kernel of an installed version, or fails
+// listing where it looked.
+func kernel(version, dir string) error {
+	cands := kernelCandidates(runtime.GOOS, version, dir)
+	for _, c := range cands {
+		if _, err := os.Stat(c); err == nil {
+			fmt.Println(c)
+			return nil
+		}
+	}
+	return fmt.Errorf("no Wolfram Language %s in:\n  %s", version, strings.Join(cands, "\n  "))
 }
 
 func clean() error {

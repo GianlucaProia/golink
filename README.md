@@ -44,15 +44,16 @@ GoLink provides:
 - **Pure Go, no dependencies**: no cgo, no Wolfram libraries, one static
   executable per platform.
 
-Status: version 0.7.0, tested with Mathematica 12.1.1 on Windows 64-bit.
+Status: version 0.7.1, tested with Mathematica 12.1.1 and Wolfram Engine 15.0 on
+Windows 64-bit.
 Other versions and platforms are expected to work but have not been tested yet.
 
 ## Install
 
-1. Download `GoLink-0.7.0.paclet` from the
+1. Download `GoLink-0.7.1.paclet` from the
    [releases page](https://github.com/GianlucaProia/golink/releases) and install it once:
    ```wolfram
-   PacletInstall["path/to/GoLink-0.7.0.paclet"]
+   PacletInstall["path/to/GoLink-0.7.1.paclet"]
    ```
 2. Load it and try the bundled demo program:
    ```wolfram
@@ -240,7 +241,8 @@ file, for debugging GoLink.
 | 8 MB round trip | ~0.6 s | ~0.12 s |
 
 Measured on Mathematica 12.1.1, Windows 10. Use TCP for many small calls and
-ZMQ for large data.
+ZMQ for large data. In Wolfram Language 15.0 sockets are slower (see below):
+there ZMQ is the better choice for large data.
 
 ## How it works
 
@@ -271,6 +273,24 @@ Found while building GoLink; worked around in the paclet:
 - `SocketReadyQ` costs about 16 ms on Windows when no data is waiting.
 - `SocketListen` drops most of the data when messages arrive quickly, so
   streams are collected by polling instead of being pushed.
+
+## Known limitations of Wolfram Language 15.0
+
+Found on Wolfram Engine 15.0 for Windows; GoLink works around the first two:
+
+- The first socket connection of a kernel crashes the kernel about once in
+  seven times with TCP, more rarely with ZMQ. GoLink opens and closes a
+  listening socket before its first connection, which prevents it (0 crashes
+  in 70 fresh kernels, against 10 without).
+- `BinaryWrite` on a TCP socket costs a few milliseconds per call plus about
+  7.5 µs per byte: 64 KB take half a second and 8 MB hang. GoLink writes with
+  `SocketWriteMessage` when it exists, and goes back to `BinaryWrite` if it
+  fails (`SocketWriteMessage` is experimental and documented for web sockets
+  only).
+- `SocketReadMessage` on a TCP socket returns at most 8 KB at a time, so large
+  results arrive more slowly than in 12.1.
+- Each call takes about 10-15 ms with either transport, against 0.3-3 ms in
+  12.1.
 
 ## Compared with J/Link
 
@@ -332,8 +352,17 @@ Mathematica 12.1, install it once in a notebook with
 
 `make help` lists them. Useful variables:
 
-- `WOLFRAMSCRIPT` when `wolframscript` is not on the PATH, or to choose a
-  version: `make test-wl WOLFRAMSCRIPT="C:/Program Files/Wolfram Research/WolframScript/wolframscript.exe"`;
+- `WL` to use an installed version of the Wolfram Language instead of the one
+  `wolframscript` chooses: `make test-wl WL=12.1`, `make test-wl WL=15.0`. The
+  version is looked for in the standard folders of Mathematica, Wolfram and
+  the Wolfram Engine (on Windows `C:/Program Files/Wolfram Research/<product>/<version>`,
+  on Linux `/usr/local/Wolfram/<product>/<version>`), and works with
+  `test-wl`, `paclet` and `lint-wl`. For an installation elsewhere set
+  `WOLFRAM_DIR` to the folder that holds the version folders, or `KERNEL` to
+  the full path of the kernel; `go run ./tools/dev kernel 15.0` shows where
+  it looks;
+- `WOLFRAMSCRIPT` when `wolframscript` is not on the PATH:
+  `make test-wl WOLFRAMSCRIPT="C:/Program Files/Wolfram Research/WolframScript/wolframscript.exe"`;
 - `RACE=-race` to run the Go tests with the race detector, which needs a C
   compiler (the CI always uses it).
 
@@ -368,7 +397,7 @@ Windows: `winget install Python.Python.3.12`).
    `paclet/GoLink/Kernel/GoLink.wl` and `CHANGELOG.md`; commit and push.
 2. Run `make quality`, `make test` and `make` (or test the CI artifact of that
    commit) and check that all tests pass.
-3. Tag the commit: `git tag v0.7.0` and `git push origin v0.7.0`. The Release
+3. Tag the commit: `git tag v0.7.1` and `git push origin v0.7.1`. The Release
    workflow runs the tests again and creates the GitHub release.
 4. Attach `GoLink-<version>.paclet` to the release.
 
