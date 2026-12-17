@@ -6,6 +6,15 @@
   Wolfram Language 15, where an 8 MB round trip takes 0.2 s against 5.7 s
   with TCP (same latency), and TCP before, where it is faster for small calls.
   `"TCP"` and `"ZMQ"` work as before.
+- Every call measures in Go how long the function ran. `"Timing" -> True` as
+  a last argument of a call (`GoCall` or the symbol of the function) returns
+  `<|"Result" -> ..., "GoTime" -> ..., "TotalTime" -> ...|>`.
+- `GoLinkStatus[link]`: uptime, Go version, system, goroutines, memory,
+  running calls and streams, waiting log records, log and print level,
+  transport, and the statistics of each function called so far (calls,
+  errors, panics, total, mean and longest time in Go).
+- Protocol 0.6.0: `"elapsed"` in the responses of calls, and the `status`
+  request.
 
 ## 0.7.1 — 2026-12
 

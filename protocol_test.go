@@ -29,6 +29,7 @@ func TestProtocolNamesInPaclet(t *testing.T) {
 		keyLog, keyLogLost, keyLevel, opLog, opLogLevel, keyStack,
 		recTime, recLevel, recMessage,
 		levelOutput, levelStderr, levelWarn, levelError,
+		keyElapsed, opStatus,
 	}
 	for _, n := range names {
 		if !strings.Contains(wl, strconv.Quote(n)) {

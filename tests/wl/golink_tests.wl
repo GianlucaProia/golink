@@ -154,6 +154,18 @@ runTests[transport_] := Module[{link, x, t, s, d, n, st, samples, big},
   check["print level Debug prints all four records; False prints none",
    d === {"Debug", "Info", "Warn", "Error"} && x === {} && GoLinkPrintLog[link] === "Warn"];
 
+  (* timing and status *)
+  x = GoCall[link, "SleepFor", 0.2, "Timing" -> True];
+  check["\"Timing\" -> True: Go time and total time",
+   AssociationQ[x] && x["Result"] === "awake" &&
+    0.15 <= QuantityMagnitude[x["GoTime"]] <= QuantityMagnitude[x["TotalTime"]] < 2];
+  st = GoLinkStatus[link];
+  check["GoLinkStatus: process, memory and statistics of the functions",
+   AssociationQ[st] && st["Transport"] === transport && st["Goroutines"] >= 1 &&
+    QuantityQ[st["Uptime"]] && QuantityQ[st["Memory"]["Heap"]] &&
+    MatchQ[Select[Normal[st["Functions"]], #Name === "SleepFor" &], {KeyValuePattern["Calls" -> _?Positive]}] &&
+    MatchQ[Select[Normal[st["Functions"]], #Name === "Panic" &], {KeyValuePattern["Panics" -> _?Positive]}]];
+
   (* performance *)
   GoCall[link, "Add", 1., 2.];
   t = First[AbsoluteTiming[Do[GoCall[link, "Add", 1., 2.], {300}]]]/300;

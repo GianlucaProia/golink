@@ -156,6 +156,8 @@ func Stats(xs []float64) (Summary, error) {
  ("Input", 'ArrayPlot[Log[1. + img], ColorFunction -> "SunsetColors", Frame -> False,\n PlotRangePadding -> None, ImageSize -> 600]'),
  ("Text", "It takes a context too, so even a computation that would last hours stops at the time limit, together with all its goroutines:"),
  ("Input", "AbsoluteTiming[TimeConstrained[Mandelbrot[-2.2, 0.8, -1.2, 1.2, 4000, 3200, 10^6], 2]]"),
+ ("Text", "Where does the time go? With \"Timing\" -> True a call also gives the time the function ran in Go and the time of the whole call: the difference is the cost of the link, here mostly the 4 MB of the image."),
+ ("Input", 'KeyDrop[Mandelbrot[-0.753, -0.739, 0.098, 0.108, 840, 600, 3000, "Timing" -> True], "Result"]'),
 
  ("Section", "7. Streams: values arriving while Go works"),
  ("Text", "A stream function receives, after the context, a function emit that sends a value to the Wolfram Language. Sensor simulates a plant sensor read every period seconds, until the stream is stopped:"),
@@ -238,6 +240,8 @@ func Sensor(ctx context.Context, emit golink.Emitter, period float64) error {
  ("Input", 'GoCall[link2, "Chatter", 3]\nGoLinkLog[link2, 3]'),
  ("Input", "GoLinks[]"),
  ("Input", "GoLinkStop[link2]"),
+ ("Text", "GoLinkStatus describes a running program: process, memory, activity, and the statistics of every function called so far, measured in Go:"),
+ ("Input", "GoLinkStatus[link]"),
  ("Text", "The options of GoLinkStart:"),
  ("Item", "\"Transport\": \"TCP\" or \"ZMQ\"; Automatic, the default, chooses ZMQ from version 15, where it is much faster for large data, and TCP before, where it is faster for small calls;"),
  ("Item", "\"Context\": the context of the symbols (Automatic: from the name of the program);"),

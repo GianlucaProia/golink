@@ -8,7 +8,7 @@ import (
 )
 
 // Version of the GoLink protocol.
-const Version = "0.5.0"
+const Version = "0.6.0"
 
 // ---------------------------------------------------------------------------
 // Protocol
@@ -19,8 +19,8 @@ const Version = "0.5.0"
 //	request   <|"op" -> "call", "id" -> n, "function" -> name, "args" -> {...}|>
 //	          <|"op" -> "cancel", "target" -> n|>          (no response)
 //	          <|"op" -> "list" | "ping" | "quit", "id" -> n|>
-//	response  <|"id" -> n, "ok" -> True, "result" -> ...|>
-//	          <|"id" -> n, "ok" -> False, "error" -> message|>
+//	response  <|"id" -> n, "ok" -> True, "result" -> ..., "elapsed" -> seconds|>
+//	          <|"id" -> n, "ok" -> False, "error" -> message, "elapsed" -> seconds|>
 //	          <|"id" -> n, "ok" -> False, "error" -> message, "stack" -> {frame, ...}|>  (panic)
 //	frame     <|"Function" -> name, "File" -> path, "Line" -> n|>
 //	progress  <|"id" -> n, "progress" -> True|>   (every heartbeat while a call runs)
@@ -33,6 +33,12 @@ const Version = "0.5.0"
 //	request   <|"op" -> "log", "id" -> n|>          (only collects the records)
 //	request   <|"op" -> "loglevel", "id" -> n, "level" -> "Debug"|>  ("level" optional)
 //	response  <|"id" -> n, "ok" -> True, "result" -> current level|>
+//
+// "elapsed" is the time the function ran in Go, in seconds (calls only).
+// The status of the program and the statistics of the functions:
+//
+//	request   <|"op" -> "status", "id" -> n|>
+//	response  <|"id" -> n, "ok" -> True, "result" -> <|"Uptime" -> ..., "Functions" -> {...}, ...|>|>
 //
 // Streams are buffered in Go and pulled by the Wolfram Language side
 // (pushing them proved lossy: SocketListen in Mathematica 12.1 drops data):
@@ -70,6 +76,35 @@ const (
 	keyLogLost  = "logLost"
 	keyLevel    = "level"
 	keyStack    = "stack"
+	keyElapsed  = "elapsed"
+)
+
+// Keys of the status (GoLinkStatus) and of the statistics of a function.
+const (
+	stUptime       = "Uptime"
+	stGoVersion    = "GoVersion"
+	stSystem       = "System"
+	stCPUs         = "CPUs"
+	stGoroutines   = "Goroutines"
+	stMemory       = "Memory"
+	stCalls        = "RunningCalls"
+	stStreams      = "Streams"
+	stLogWaiting   = "LogWaiting"
+	stLogLevel     = "LogLevel"
+	stProtocol     = "Protocol"
+	stFunctions    = "Functions"
+	memHeap        = "Heap"
+	memSystem      = "System"
+	memGC          = "GCCycles"
+	streamsRunning = "Running"
+	streamsTotal   = "Total"
+	statName       = "Name"
+	statCalls      = "Calls"
+	statErrors     = "Errors"
+	statPanics     = "Panics"
+	statTotal      = "TotalTime"
+	statMean       = "MeanTime"
+	statMax        = "MaxTime"
 )
 
 // Keys of a frame of a stack.
@@ -97,6 +132,7 @@ const (
 	opQuit     = "quit"
 	opLog      = "log"
 	opLogLevel = "loglevel"
+	opStatus   = "status"
 )
 
 // streamStatus is the state of a stream, reported by every drain.

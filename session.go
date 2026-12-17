@@ -148,6 +148,8 @@ func (s *session) handle(req []byte) (quit bool) {
 		_ = s.reply(okResponse(id, wxf.SymNull)) // the reply carries the records
 	case opLogLevel:
 		s.setLogLevel(id, a)
+	case opStatus:
+		_ = s.reply(okResponse(id, s.status()))
 	case opQuit:
 		_ = s.reply(okResponse(id, wxf.SymNull))
 		return true
@@ -274,9 +276,13 @@ func (s *session) startCall(id wxf.Expr, a wxf.Association) {
 		defer done()
 		var res wxf.Expr
 		var err error
+		var elapsed time.Duration
 		returned := make(chan struct{})
 		go func() {
+			start := time.Now()
 			res, err = f.call(ctx, args)
+			elapsed = time.Since(start)
+			recordCall(f.name, elapsed, err)
 			flushOutput() // what the function printed goes with its response
 			close(returned)
 		}()
@@ -285,11 +291,13 @@ func (s *session) startCall(id wxf.Expr, a wxf.Association) {
 		for {
 			select {
 			case <-returned:
+				var resp wxf.Expr
 				if err != nil {
-					_ = s.reply(errResponse(id, err))
+					resp = errResponse(id, err)
 				} else {
-					_ = s.reply(okResponse(id, res))
+					resp = okResponse(id, res)
 				}
+				_ = s.reply(append(resp.(wxf.Association), rule(keyElapsed, wxf.Real(elapsed.Seconds()))))
 				return
 			case <-tick.C:
 				_ = s.reply(progressMsg(id))
@@ -336,7 +344,9 @@ func (s *session) startStream(id wxf.Expr, a wxf.Association) {
 
 	go func() {
 		defer done()
+		start := time.Now()
 		_, err := f.callWith(ctx, emit, args)
+		recordCall(f.name, time.Since(start), err)
 		st.finish(ctx, err)
 		logf("stream %s ended: %v", wxf.InputForm(id), err)
 	}()

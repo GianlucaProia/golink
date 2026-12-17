@@ -8,7 +8,7 @@ BeginPackage["GoLink`"];
 
 $GoLinkVersion::usage = "$GoLinkVersion is the version of the GoLink paclet.";
 GoLinkStart::usage = "GoLinkStart[\"program\"] starts a Go program built with golink, defines a Wolfram Language symbol for each exported function and returns a GoLinkObject. Options: \"Transport\" (\"TCP\" or \"ZMQ\"; Automatic, the default, is \"ZMQ\" from version 15 and \"TCP\" before), \"Context\", \"DefineSymbols\", \"LogFile\" (internal log of GoLink in a file), \"LogLevel\" (minimum level of golink.Log: \"Debug\", \"Info\" (default), \"Warn\" or \"Error\") and \"PrintLog\" (what to print under the evaluating cell: True (default) prints the output of the program and the Warn and Error records, a level such as \"Info\" or \"Debug\" prints the records from that level up, False prints nothing).";
-GoCall::usage = "GoCall[link, \"Function\", arg1, arg2, ...] calls an exported Go function. A final argument TimeConstraint -> t limits the call to t seconds. An error of the Go function gives a Failure; if the function panicked, the Failure has the key \"Stack\": the Go functions from the panic to the exported function, with file and line.";
+GoCall::usage = "GoCall[link, \"Function\", arg1, arg2, ...] calls an exported Go function. A final argument TimeConstraint -> t limits the call to t seconds; a final \"Timing\" -> True gives <|\"Result\" -> ..., \"GoTime\" -> ..., \"TotalTime\" -> ...|>, the time the function ran in Go and the time of the whole call (the difference is the cost of the link). Both also work with the symbols of the functions. An error of the Go function gives a Failure; if the function panicked, the Failure has the key \"Stack\": the Go functions from the panic to the exported function, with file and line.";
 GoFunctions::usage = "GoFunctions[link] lists the exported Go functions with their description, argument names and types, and result types.";
 GoLinkStop::usage = "GoLinkStop[link] closes the link, ends the Go program and removes the symbols it defined.";
 GoLinkObject::usage = "GoLinkObject[...] represents a running, linked Go program.";
@@ -22,6 +22,7 @@ GoStreamStatus::usage = "GoStreamStatus[stream] gives the state of the stream, t
 GoStreamStop::usage = "GoStreamStop[stream] stops the stream.";
 GoLinkLog::usage = "GoLinkLog[link] gives the latest log records of the Go program as a Dataset: the lines it wrote on its standard output (level \"Output\") and standard error (\"Stderr\"), and the records of golink.Log (\"Debug\", \"Info\", \"Warn\", \"Error\") with their time and attributes. GoLinkLog[link, n] gives the last n.";
 GoLinkLogLevel::usage = "GoLinkLogLevel[link] gives the minimum level of the records of golink.Log. GoLinkLogLevel[link, \"level\"] sets it: \"Debug\", \"Info\", \"Warn\" or \"Error\".";
+GoLinkStatus::usage = "GoLinkStatus[link] describes a running Go program: uptime, Go version, system, goroutines, memory, running calls and streams, waiting log records, log and print level, transport, and \"Functions\": for each function called so far, the number of calls, errors and panics and the total, mean and longest time in Go.";
 GoLinkPrintLog::usage = "GoLinkPrintLog[link] gives which log records are printed under the evaluating cell: \"Debug\", \"Info\", \"Warn\" or \"Error\" (the records from that level up, with the output of the program), or False. GoLinkPrintLog[link, setting] sets it; True is the same as \"Warn\". It only chooses among the records Go sends: records below GoLinkLogLevel are not created at all.";
 GoStreamObject::usage = "GoStreamObject[...] represents a stream of values produced by a Go function.";
 
@@ -36,7 +37,7 @@ GoLinkDemoExecutable::nodemo = "No demo program for this platform (`1`).";
 
 Begin["`Private`"];
 
-$GoLinkVersion = "0.7.1";
+$GoLinkVersion = "0.8.0";
 $packageDirectory = DirectoryName[$InputFileName];
 
 $links = <||>;       (* link key -> GoLinkObject *)
@@ -395,14 +396,23 @@ Format[GoStreamObject[s_Association]] :=
 
 (* ---- public functions ---- *)
 
-GoCall[link_GoLinkObject, name_String, args___] := Module[{a = {args}, limit = Infinity, resp},
-  If[a =!= {} && MatchQ[Last[a], TimeConstraint -> _?Positive],
-   limit = Last[a][[2]]; a = Most[a]];
-  resp = request[link, <|"op" -> "call", "function" -> name, "args" -> a|>, limit];
-  Which[
-   FailureQ[resp], resp,
-   TrueQ[resp["ok"]], resp["result"],
-   True, goFailure[name, resp]]
+GoCall[link_GoLinkObject, name_String, args___] := Module[
+  {a = {args}, limit = Infinity, timing = False, resp, t, result},
+  (* trailing options: TimeConstraint -> t, "Timing" -> True|False *)
+  While[a =!= {} && MatchQ[Last[a], (TimeConstraint -> _?Positive) | ("Timing" -> True | False)],
+   If[First[Last[a]] === TimeConstraint, limit = Last[a][[2]], timing = Last[a][[2]]];
+   a = Most[a]];
+  {t, resp} = AbsoluteTiming[request[link, <|"op" -> "call", "function" -> name, "args" -> a|>, limit]];
+  result = Which[
+    FailureQ[resp], resp,
+    TrueQ[resp["ok"]], resp["result"],
+    True, goFailure[name, resp]];
+  If[timing,
+   <|"Result" -> result,
+    "GoTime" -> If[AssociationQ[resp] && NumberQ[resp["elapsed"]], Quantity[resp["elapsed"], "Seconds"],
+      Missing["NotAvailable"]],
+    "TotalTime" -> Quantity[t, "Seconds"]|>,
+   result]
   ];
 
 (* the Failure of an error response; a panic adds its stack *)
@@ -418,6 +428,19 @@ GoFunctions[link_GoLinkObject] := With[{fs = functionList[link]},
   If[ListQ[fs], Dataset[Join[KeyTake[#, {"Name", "Description"}], #] & /@ fs], fs]];
 
 GoLinks[] := Values[$links];
+
+(* what Go reports, with the side of the link that only the kernel knows *)
+GoLinkStatus[link : GoLinkObject[a_]] := Module[{resp = request[link, <|"op" -> "status"|>, 10], r},
+  Which[
+   FailureQ[resp], resp,
+   TrueQ[resp["ok"]] && AssociationQ[resp["result"]],
+   r = resp["result"];
+   Join[
+    <|"Program" -> FileNameTake[a["Executable"]], "Transport" -> a["Transport"], "Port" -> a["Port"],
+     "PrintLog" -> GoLinkPrintLog[link]|>,
+    KeyDrop[r, "Functions"],
+    <|"Functions" -> Dataset[Lookup[r, "Functions", {}]]|>],
+   True, Failure["GoError", <|"MessageTemplate" -> "`1`", "MessageParameters" -> {Lookup[resp, "error", "no status"]}|>]]];
 
 GoLinkLog[link : GoLinkObject[a_], n_ : All] := (
    Quiet[request[link, <|"op" -> "log"|>, 5]];   (* collects the records still waiting in Go *)
