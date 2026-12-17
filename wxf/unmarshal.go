@@ -16,6 +16,8 @@ import (
 // Real -> float64, String -> string, True/False -> bool, Null -> nil,
 // List -> []any, Association with string keys -> map[string]any,
 // packed vectors -> []int64, []float64 or []complex128.
+// A DateObject converts to time.Time (see unmarshalTime); with an interface
+// target it stays a DateObject expression.
 func Unmarshal(e Expr, out any) error {
 	v := reflect.ValueOf(out)
 	if v.Kind() != reflect.Pointer || v.IsNil() {
@@ -125,6 +127,14 @@ func unmarshalInto(e Expr, v reflect.Value) error {
 			return typeErr(e, t)
 		}
 		v.Set(reflect.ValueOf(*b))
+		return nil
+	}
+	if t == timeType {
+		tm, ok := unmarshalTime(e)
+		if !ok {
+			return typeErr(e, t)
+		}
+		v.Set(reflect.ValueOf(tm))
 		return nil
 	}
 	switch t.Kind() {

@@ -13,6 +13,11 @@ check[name_, test_] := Module[{r = Quiet[Check[TrueQ[test], False]]},
    If[r, nPass++, nFail++];
    log[If[r, "PASS  ", "FAIL  "] <> name]; r];
 SetAttributes[check, HoldRest];
+(* a DateObject with the given date list, time zone and absolute time;
+   on failure the value received is logged *)
+checkDate[name_, x_, list_, tz_, abs_] := If[! check[name,
+     DateObjectQ[x] && x[[1]] == list && x[[4]] == tz && Abs[AbsoluteTime[x] - abs] < 10^-6],
+   log["      got " <> ToString[InputForm[x]]]];
 ms[t_] := Quiet[ToString[NumberForm[1000 t, 3]]] <> " ms";
 call[s_String] := ToExpression[s];   (* demo symbols exist only after GoLinkStart *)
 (* the levels of the log records printed while f[] runs, from "Go Info: ..." *)
@@ -50,7 +55,7 @@ runTests[transport_] := Module[{link, x, t, s, d, n, st, samples, big},
   log["      " <> ToString[link]];
 
   (* calls and conversions *)
-  check["GoFunctions lists 15 functions", Length[Normal[GoFunctions[link]]] == 15];
+  check["GoFunctions lists 16 functions", Length[Normal[GoFunctions[link]]] == 16];
   check["no demo function has the name of a built-in",
    Select[Normal[GoFunctions[link]][[All, "Name"]], Names["System`" <> #] =!= {} &] === {}];
   check["Add[2, 3]", call["Add[2, 3]"] === 5.];
@@ -69,10 +74,24 @@ runTests[transport_] := Module[{link, x, t, s, d, n, st, samples, big},
   check["Mandelbrot -> packed 21x31 matrix, 0 inside the set",
    Dimensions[x] == {21, 31} && Developer`PackedArrayQ[x] && x[[11, 21]] == 0 && x[[1, 1]] > 0];
   check["TallyWords (variadic, map)", call["TallyWords[\"a\", \"B\", \"b\"]"] === <|"a" -> 1, "b" -> 2|>];
+  (* the parts of the DateObject, not DateList: DateList gives the date in $TimeZone *)
+  d = DateObject[{2026, 12, 17, 11, 8, 30.5}, "Instant", "Gregorian", 1.];
+  x = call["AddHours"][d, 13.5];
+  checkDate["DateObject -> time.Time -> DateObject, time zone kept", x,
+   {2026, 12, 18, 0, 38, 30.5}, 1., AbsoluteTime[d] + 13.5*3600];
+  x = call["AddHours"][DateObject[{2026, 12, 17}, "Day", "Gregorian", 0.], 6];
+  checkDate["a Day DateObject starts at midnight", x, {2026, 12, 17, 6, 0, 0.}, 0.,
+   AbsoluteTime[DateObject[{2026, 12, 17, 6, 0, 0}, TimeZone -> 0]]];
+  x = call["AddHours"][DateObject[{2026, 7, 1, 12, 0, 0}, TimeZone -> "Europe/Rome"], 1];
+  checkDate["TimeZone -> \"Europe/Rome\" (summer time)", x, {2026, 7, 1, 13, 0, 0.}, 2.,
+   AbsoluteTime[DateObject[{2026, 7, 1, 11, 0, 0}, TimeZone -> 0]]];
+  check["a string is not a date -> Failure naming the argument",
+   With[{f = call["AddHours"]["2026-12-17", 1]}, FailureQ[f] && StringContainsQ[f["Message"], "argument date of AddHours"]]];
   samples = {2^100, -2^63, 1/3, 1 + 2 I, N[Pi, 40], "\[Euro] \[Alpha]", foo[bar, {1, 2}],
     <|"a" -> {1, 2.5}, 3 -> qq :> rr|>, ByteArray[Range[0, 255]],
     Developer`ToPackedArray[N[{{1, 2, 3}, {4, 5, 6}}]], Developer`ToPackedArray[N[{1 + I, 2 - I}]],
-    Developer`ToPackedArray[N[Array[Plus, {2, 3, 4}]]], NumericArray[{{1, 2}, {3, 255}}, "UnsignedInteger8"]};
+    Developer`ToPackedArray[N[Array[Plus, {2, 3, 4}]]], NumericArray[{{1, 2}, {3, 255}}, "UnsignedInteger8"],
+    DateObject[{2026, 12, 17, 11, 8, 30.5}, "Instant", "Gregorian", 1.]};
   check["Mirror round trip of " <> ToString[Length[samples]] <> " kinds of expressions",
    AllTrue[samples, With[{y = call["Mirror"][#]}, y === # && Developer`PackedArrayQ[y] === Developer`PackedArrayQ[#]] &]];
 

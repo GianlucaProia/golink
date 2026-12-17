@@ -205,6 +205,13 @@ func mandelbrotRow(y, xmin, xmax float64, width, maxIter int) []float64 {
 	return row
 }
 
+// AddHours adds hours (possibly fractional or negative) to date. The
+// argument arrives as a time.Time from a DateObject, and the result goes back
+// as a DateObject in the same time zone.
+func AddHours(date time.Time, hours float64) time.Time {
+	return date.Add(time.Duration(hours * float64(time.Hour)))
+}
+
 // Chatter writes n numbered lines on the standard output with fmt.Println,
 // as debugging output would. GoLink collects them: they appear under the cell
 // and in GoLinkLog. It returns n.
@@ -249,6 +256,9 @@ func main() {
 	golink.Export("TallyWords", TallyWords,
 		golink.Doc("Counts the words given as arguments, ignoring case, and returns an Association."),
 		golink.Args("words"))
+	golink.Export("AddHours", AddHours,
+		golink.Doc("Adds hours to a DateObject; the result is a DateObject in the same time zone. Dates arrive in Go as time.Time."),
+		golink.Args("date", "hours"))
 	golink.Export("SleepFor", SleepFor,
 		golink.Doc("Waits the given number of seconds. It cannot be interrupted: an abort returns at once and Go finishes in the background."),
 		golink.Args("seconds"))

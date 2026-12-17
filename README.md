@@ -30,7 +30,8 @@ GoLink provides:
 
 - **Automatic conversion** between Go values and Wolfram Language expressions:
   numbers, strings, lists, packed arrays, `NumericArray`, `ByteArray`,
-  associations from maps and structs, big integers, complex numbers, errors.
+  associations from maps and structs, big integers, complex numbers, dates
+  (`DateObject` ↔ `time.Time`), errors.
 - **Automatic symbols** with usage messages that show the Go signature.
 - **Interruption and time limits**: *Abort Evaluation*, `TimeConstrained` and
   `TimeConstraint -> t` stop a call; a Go function that takes a
@@ -156,6 +157,7 @@ optional, and `Export` panics at startup if the number of names is wrong.
 | `complex64`, `complex128` | `Complex[re, im]` |
 | `string` | `String` |
 | `[]byte` | `ByteArray` |
+| `time.Time` | `DateObject` (time zone as an offset in hours) |
 | rectangular numeric slices (`[]float64`, `[][]int32`, ...) | packed arrays |
 | other slices | `List` |
 | maps | `Association` (keys sorted) |
@@ -166,6 +168,16 @@ optional, and `Export` panics at startup if the number of names is wrong.
 Conversions also work in the other direction, with checks: an `Integer` can be
 passed where Go expects a `float64`, a list of numbers where it expects a slice,
 an `Association` where it expects a struct or a map.
+
+A `DateObject` argument becomes a `time.Time`. A date with a coarser
+granularity (`DateObject[{2026, 12}]`, a month) starts at the beginning of the
+period; the time zone can be an offset (`TimeZone -> 1`), an IANA name
+(`TimeZone -> "Europe/Rome"`, with summer time) or absent, which means the
+local zone. Only the Gregorian calendar is accepted. The time zone database is
+embedded in the Go program (`time/tzdata`, about 450 KB), so named zones work
+also where Go is not installed. A `time.Time` result comes back as a
+`DateObject` with the same wall clock and offset. With a parameter of type
+`any` a `DateObject` stays an expression.
 
 ## Interruption and time limits
 

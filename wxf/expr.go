@@ -78,6 +78,7 @@ const (
 	SymRational    Symbol = "Rational"
 	SymMissing     Symbol = "Missing"
 	SymFailure     Symbol = "Failure"
+	SymDateObject  Symbol = "DateObject"
 )
 
 // List builds List[args...].

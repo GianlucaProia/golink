@@ -52,6 +52,7 @@ func main() {
  ("Item", "slices of numbers ↔ packed arrays, without conversion element by element;"),
  ("Item", "structs → associations, with the field names as keys (renamed with wxf tags);"),
  ("Item", "maps ↔ associations;"),
+ ("Item", "time.Time ↔ DateObject, with the time zone;"),
  ("Item", "errors → Failure objects;"),
  ("Item", "wxf.Expr ↔ any expression, unchanged."),
  ("Input", 'Greet["Wolfram"]'),
@@ -75,6 +76,12 @@ func Stats(xs []float64) (Summary, error) {
  ("Text", "A variadic function takes any number of arguments, and a map comes back as an Association:"),
  ("Program", """func TallyWords(words ...string) map[string]int"""),
  ("Input", 'TallyWords["go", "Go", "wolfram", "GO", "mathematica"]'),
+ ("Text", "A DateObject arrives in Go as a time.Time, and a time.Time comes back as a DateObject in the same time zone. Dates with a coarser granularity, such as a day or a month, start at the beginning of the period; a named time zone such as \"Europe/Rome\" knows summer time:"),
+ ("Program", """func AddHours(date time.Time, hours float64) time.Time {
+    return date.Add(time.Duration(hours * float64(time.Hour)))
+}"""),
+ ("Input", 'AddHours[Now, 36]'),
+ ("Input", 'AddHours[DateObject[{2026, 3, 28, 12, 0, 0}, TimeZone -> "Europe/Rome"], 24]'),
  ("Text", "Mirror takes and returns a wxf.Expr, so any expression makes the round trip unchanged: big integers, rationals, complex and arbitrary precision numbers, symbols, nested associations, byte arrays, packed and numeric arrays."),
  ("Input", 'expr = <|"a" -> {2^100, 1/3, 1 + 2 I, N[Pi, 30]}, "b" -> f[x, {y, z}],\n   "c" -> ByteArray[{1, 2, 3}], "d" -> NumericArray[{1, 2, 255}, "UnsignedInteger8"]|>;\nMirror[expr] === expr'),
 

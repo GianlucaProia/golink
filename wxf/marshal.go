@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Marshal converts a Go value to a Wolfram Language expression.
@@ -19,6 +20,7 @@ import (
 //	string                   -> String
 //	[]byte                   -> ByteArray
 //	*big.Int                 -> Integer or BigInteger
+//	time.Time                -> DateObject (offset of the time zone in hours)
 //	slices and arrays        -> packed array when elements are numeric and the
 //	                            shape is rectangular, otherwise List
 //	maps                     -> Association (keys sorted)
@@ -66,6 +68,9 @@ func marshalValue(v reflect.Value) (Expr, error) {
 			return Integer(b.Int64()), nil
 		}
 		return BigInteger(b.String()), nil
+	}
+	if t == timeType && v.CanInterface() {
+		return marshalTime(v.Interface().(time.Time)), nil
 	}
 	if t.Implements(errorType) && t.Kind() != reflect.Interface {
 		if (t.Kind() == reflect.Pointer || t.Kind() == reflect.Interface) && v.IsNil() {

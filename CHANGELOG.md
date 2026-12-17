@@ -13,6 +13,10 @@
   running calls and streams, waiting log records, log and print level,
   transport, and the statistics of each function called so far (calls,
   errors, panics, total, mean and longest time in Go).
+- Dates: a `DateObject` argument converts to `time.Time` (any granularity,
+  offset or IANA time zone, Gregorian calendar) and a `time.Time` result to a
+  `DateObject` in the same time zone. The time zone database is embedded in
+  Go programs (`time/tzdata`, about 450 KB). New demo function `AddHours`.
 - Protocol 0.6.0: `"elapsed"` in the responses of calls, and the `status`
   request.
 
