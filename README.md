@@ -266,10 +266,11 @@ mean and longest time in Go, as a Dataset.
 
 | | TCP, 12.1 | ZMQ, 12.1 | TCP, 15.0 | ZMQ, 15.0 |
 |---|---|---|---|---|
-| small call | ~0.5 ms | ~3 ms | ~11 ms | ~11 ms |
-| 8 MB round trip | ~0.8 s | ~0.15 s | ~5.7 s | ~0.2 s |
+| small call | ~1.2 ms | ~6 ms | ~13 ms | ~14 ms |
+| 8 MB round trip | ~1.6 s | ~0.25 s | ~6–7.5 s | ~0.25 s |
 
-Measured on Windows 64-bit with Mathematica 12.1.1 and Wolfram Engine 15.0.
+Measured by the test suite (`make test-wl`) on Windows 64-bit with
+Mathematica 12.1.1 and Wolfram Engine 15.0; the numbers vary from run to run.
 `"Transport" -> Automatic`, the default, chooses the faster one: ZMQ from
 version 15, where sockets are slower (see below), and TCP before. Versions 13
 and 14 are not measured and keep TCP. Choose explicitly with

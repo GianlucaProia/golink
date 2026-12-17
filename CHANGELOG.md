@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 — 2026-12
+
+Automatic choice of the transport, timing of calls and status of the
+program, dates. Go programs must be rebuilt with this version of the Go
+package for `"Timing"` and `GoLinkStatus`.
 
 - `"Transport" -> Automatic` is the new default of `GoLinkStart`: ZMQ from
-  Wolfram Language 15, where an 8 MB round trip takes 0.2 s against 5.7 s
+  Wolfram Language 15, where an 8 MB round trip takes 0.25 s against 6–7 s
   with TCP (same latency), and TCP before, where it is faster for small calls.
   `"TCP"` and `"ZMQ"` work as before.
 - Every call measures in Go how long the function ran. `"Timing" -> True` as
