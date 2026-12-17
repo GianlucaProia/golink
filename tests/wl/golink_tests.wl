@@ -38,6 +38,10 @@ check["Getting Started notebook in the paclet",
   FileExistsQ[FileNameJoin[{ParentDirectory[DirectoryName[FindFile["GoLink`"]]], "Examples", "GettingStarted.nb"}]]];
 check["GoLinkStart with a wrong \"PrintLog\" fails without starting",
   Quiet[GoLinkStart[exe, "PrintLog" -> "verbose"]] === $Failed && GoLinks[] === {}];
+With[{link = GoLinkStart[exe, "DefineSymbols" -> False], want = If[$VersionNumber >= 15, "ZMQ", "TCP"]},
+  check["\"Transport\" -> Automatic is " <> want <> " in this version",
+   Head[link] === GoLinkObject && link[[1]]["Transport"] === want];
+  Quiet[GoLinkStop[link]]];
 
 runTests[transport_] := Module[{link, x, t, s, d, n, st, samples, big},
   log["\n===== " <> transport <> " ====="];

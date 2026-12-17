@@ -235,14 +235,16 @@ file, for debugging GoLink.
 
 ## Transports
 
-| | `"Transport" -> "TCP"` (default) | `"Transport" -> "ZMQ"` |
-|---|---|---|
-| small call | ~0.3 ms | ~2 ms |
-| 8 MB round trip | ~0.6 s | ~0.12 s |
+| | TCP, 12.1 | ZMQ, 12.1 | TCP, 15.0 | ZMQ, 15.0 |
+|---|---|---|---|---|
+| small call | ~0.5 ms | ~3 ms | ~11 ms | ~11 ms |
+| 8 MB round trip | ~0.8 s | ~0.15 s | ~5.7 s | ~0.2 s |
 
-Measured on Mathematica 12.1.1, Windows 10. Use TCP for many small calls and
-ZMQ for large data. In Wolfram Language 15.0 sockets are slower (see below):
-there ZMQ is the better choice for large data.
+Measured on Windows 64-bit with Mathematica 12.1.1 and Wolfram Engine 15.0.
+`"Transport" -> Automatic`, the default, chooses the faster one: ZMQ from
+version 15, where sockets are slower (see below), and TCP before. Versions 13
+and 14 are not measured and keep TCP. Choose explicitly with
+`"Transport" -> "TCP"` or `"Transport" -> "ZMQ"`.
 
 ## How it works
 

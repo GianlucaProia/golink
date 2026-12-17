@@ -7,7 +7,7 @@
 BeginPackage["GoLink`"];
 
 $GoLinkVersion::usage = "$GoLinkVersion is the version of the GoLink paclet.";
-GoLinkStart::usage = "GoLinkStart[\"program\"] starts a Go program built with golink, defines a Wolfram Language symbol for each exported function and returns a GoLinkObject. Options: \"Transport\" (\"TCP\" or \"ZMQ\"), \"Context\", \"DefineSymbols\", \"LogFile\" (internal log of GoLink in a file), \"LogLevel\" (minimum level of golink.Log: \"Debug\", \"Info\" (default), \"Warn\" or \"Error\") and \"PrintLog\" (what to print under the evaluating cell: True (default) prints the output of the program and the Warn and Error records, a level such as \"Info\" or \"Debug\" prints the records from that level up, False prints nothing).";
+GoLinkStart::usage = "GoLinkStart[\"program\"] starts a Go program built with golink, defines a Wolfram Language symbol for each exported function and returns a GoLinkObject. Options: \"Transport\" (\"TCP\" or \"ZMQ\"; Automatic, the default, is \"ZMQ\" from version 15 and \"TCP\" before), \"Context\", \"DefineSymbols\", \"LogFile\" (internal log of GoLink in a file), \"LogLevel\" (minimum level of golink.Log: \"Debug\", \"Info\" (default), \"Warn\" or \"Error\") and \"PrintLog\" (what to print under the evaluating cell: True (default) prints the output of the program and the Warn and Error records, a level such as \"Info\" or \"Debug\" prints the records from that level up, False prints nothing).";
 GoCall::usage = "GoCall[link, \"Function\", arg1, arg2, ...] calls an exported Go function. A final argument TimeConstraint -> t limits the call to t seconds. An error of the Go function gives a Failure; if the function panicked, the Failure has the key \"Stack\": the Go functions from the panic to the exported function, with file and line.";
 GoFunctions::usage = "GoFunctions[link] lists the exported Go functions with their description, argument names and types, and result types.";
 GoLinkStop::usage = "GoLinkStop[link] closes the link, ends the Go program and removes the symbols it defined.";
@@ -50,11 +50,11 @@ GoLinkDemoExecutable[] := Module[{file},
 GoLinkGettingStarted[] := With[{nb = FileNameJoin[{ParentDirectory[$packageDirectory], "Examples", "GettingStarted.nb"}]},
   If[FileExistsQ[nb], NotebookOpen[nb], $Failed]];
 
-Options[GoLinkStart] = {"Transport" -> "TCP", "Context" -> Automatic,
+Options[GoLinkStart] = {"Transport" -> Automatic, "Context" -> Automatic,
    "DefineSymbols" -> True, "LogFile" -> None, "LogLevel" -> "Info", "PrintLog" -> True};
 
 GoLinkStart[exe_String, OptionsPattern[]] := Module[
-  {transport = ToUpperCase[OptionValue["Transport"]], print = printSetting[OptionValue["PrintLog"]],
+  {transport = transportFor[OptionValue["Transport"]], print = printSetting[OptionValue["PrintLog"]],
    proc, line, port, sock, mode, key, link, ctx},
   If[! FileExistsQ[exe], Message[GoLinkStart::nofile, exe]; Return[$Failed]];
   If[print === $Failed, Message[GoLinkStart::printlog, OptionValue["PrintLog"]]; Return[$Failed]];
@@ -108,6 +108,15 @@ warmUpSockets[] := If[! $socketsWarm,
 connect["TCP", port_] := Module[{s = Quiet[SocketConnect[{"127.0.0.1", port}, "TCP"]]},
   If[Head[s] === SocketObject, {s, "TCP"}, {$Failed, None}]];
 connect[_, _] := {$Failed, None};
+
+(* The transport for the "Transport" option. Automatic is TCP, the fastest
+   for small calls in 12.1 (0.5 ms against 3 ms), except from version 15,
+   where TCP sockets are slow (8 MB in 5.7 s against 0.2 s with ZMQ, same
+   latency of ~11 ms) and crash the kernel more often at the first
+   connection. 13 and 14 are not measured, so they keep TCP. *)
+transportFor[Automatic] := If[$VersionNumber >= 15, "ZMQ", "TCP"];
+transportFor[t_String] := ToUpperCase[t];
+transportFor[t_] := t;
 
 (* ---- Wolfram Language symbols for the Go functions ---- *)
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `"Transport" -> Automatic` is the new default of `GoLinkStart`: ZMQ from
+  Wolfram Language 15, where an 8 MB round trip takes 0.2 s against 5.7 s
+  with TCP (same latency), and TCP before, where it is faster for small calls.
+  `"TCP"` and `"ZMQ"` work as before.
+
 ## 0.7.1 — 2026-12
 
 Wolfram Language 15.0: no more crashes at the first connection, fast TCP
