@@ -45,16 +45,16 @@ GoLink provides:
 - **Pure Go, no dependencies**: no cgo, no Wolfram libraries, one static
   executable per platform.
 
-Status: version 0.8.0, tested with Mathematica 12.1.1 and Wolfram Engine 15.0 on
+Status: version 0.8.1, tested with Mathematica 12.1.1 and Wolfram Engine 15.0 on
 Windows 64-bit.
 Other versions and platforms are expected to work but have not been tested yet.
 
 ## Install
 
-1. Download `GoLink-0.8.0.paclet` from the
+1. Download `GoLink-0.8.1.paclet` from the
    [releases page](https://github.com/GianlucaProia/golink/releases) and install it once:
    ```wolfram
-   PacletInstall["path/to/GoLink-0.8.0.paclet"]
+   PacletInstall["path/to/GoLink-0.8.1.paclet"]
    ```
 2. Load it and try the bundled demo program:
    ```wolfram
@@ -369,6 +369,7 @@ Wolfram Language extensions.
 | `make demo` | only the demo executables, into `paclet/GoLink/Resources/bin` |
 | `make notebook` | regenerates `paclet/GoLink/Examples/GettingStarted.nb` from `tools/make_notebook.py` (needs Python) |
 | `make test` | `test-go` and `test-wl` |
+| `make check` | `test-go`, then `test-wl` on each version of `WL_ALL` (default `12.1 15.0`) and `lint-wl` on the first; stops at the first failure (`make -k check` goes on) |
 | `make test-go` | Go tests with coverage; updates the coverage badge |
 | `make test-wl` | builds, installs and tests the paclet with `wolframscript`; updates the Wolfram tests badge |
 | `make cover` | opens the coverage report of the last `make test-go` in the browser |
@@ -429,7 +430,7 @@ Windows: `winget install Python.Python.3.12`).
    `paclet/GoLink/Kernel/GoLink.wl` and `CHANGELOG.md`; commit and push.
 2. Run `make quality`, `make test` and `make` (or test the CI artifact of that
    commit) and check that all tests pass.
-3. Tag the commit: `git tag v0.8.0` and `git push origin v0.8.0`. The Release
+3. Tag the commit: `git tag v0.8.1` and `git push origin v0.8.1`. The Release
    workflow runs the tests again and creates the GitHub release.
 4. Attach `GoLink-<version>.paclet` to the release.
 

@@ -150,7 +150,7 @@ func serveConn(kind string, c net.Conn) bool {
 		z, err := transport.NewZMTP(c)
 		if err != nil {
 			logf("handshake failed: %v", err)
-			c.Close()
+			_ = c.Close() // the connection is useless: its error adds nothing
 			return false
 		}
 		mc = z

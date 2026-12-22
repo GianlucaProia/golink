@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.1 — 2026-12
+
+- `GoLinkStart` removes a symbol with the name of a Go function left without
+  definitions in `Global`` (or the current context), for example by
+  evaluating a cell before `GoLinkStart` or after `GoLinkStop`: it came first
+  in `$ContextPath` and hid the Go function, which then returned unevaluated.
+  A symbol with definitions is kept, with the message `GoLinkStart::hidden`.
+- Release binaries built with Go 1.27.5.
+- `make check`: Go tests, Wolfram tests on every version of `WL_ALL`
+  (default `12.1 15.0`) and the Wolfram lint, one after the other.
+
 ## 0.8.0 — 2026-12
 
 Automatic choice of the transport, timing of calls and status of the

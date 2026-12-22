@@ -19,7 +19,7 @@ export WOLFRAMSCRIPT
 WL          ?=
 WOLFRAM_DIR ?=
 ifneq ($(WL),)
-ifeq ($(origin KERNEL),undefined)
+ifeq ($(strip $(KERNEL)),)
 KERNEL := $(shell $(GO) run ./tools/dev kernel "$(WL)" "$(WOLFRAM_DIR)")
 ifeq ($(strip $(KERNEL)),)
 $(error Wolfram Language $(WL) not found: see go run ./tools/dev kernel $(WL), or set WOLFRAM_DIR or KERNEL)
@@ -28,6 +28,10 @@ endif
 endif
 KERNEL ?=
 export KERNEL
+
+# The versions make check tests the paclet with, one after the other; the
+# first one also runs lint-wl. Change them with make check WL_ALL="12.1 14.3".
+WL_ALL ?= 12.1 15.0
 LOCAL := $(if $(KERNEL),-local "$(KERNEL)")
 
 # Python, only for make notebook
@@ -43,7 +47,7 @@ COVERPKG := $(MODULE),$(MODULE)/wxf,$(MODULE)/internal/transport
 RACE     ?=
 
 .DEFAULT_GOAL := build
-.PHONY: help build demo paclet notebook test test-go test-wl cover fmt quality lint-wl security clean
+.PHONY: help build demo paclet notebook test check test-go test-wl cover fmt quality lint-wl security clean
 
 help:
 	$(info make            demo executables and dist/GoLink-VERSION.paclet, same as make build)
@@ -51,6 +55,7 @@ help:
 	$(info make paclet     demo, then the .paclet archive in dist/, needs wolframscript)
 	$(info make notebook   regenerates the Getting Started notebook from tools/make_notebook.py, needs Python)
 	$(info make test       test-go and test-wl)
+	$(info make check      test-go, test-wl on every version of WL_ALL ($(WL_ALL)), lint-wl on the first)
 	$(info make test-go    Go tests with coverage, updates .github/badges/coverage.svg)
 	$(info make test-wl    paclet tests in the Wolfram Language, updates .github/badges/wolfram-tests.svg)
 	$(info make cover      opens the coverage report of the last make test-go in the browser)
@@ -74,6 +79,15 @@ notebook:
 	$(PYTHON) tools/make_notebook.py
 
 test: test-go test-wl
+
+# one make for each version, since KERNEL is chosen when the Makefile is read
+check: test-go $(addprefix test-wl-,$(WL_ALL)) lint-wl-first
+
+test-wl-%:
+	$(MAKE) test-wl WL=$*
+
+lint-wl-first:
+	$(MAKE) lint-wl WL=$(firstword $(WL_ALL))
 
 test-go:
 	$(GO) test $(RACE) -count=1 -covermode=atomic -coverprofile=coverage.out -coverpkg=$(COVERPKG) ./...

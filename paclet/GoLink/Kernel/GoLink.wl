@@ -30,6 +30,7 @@ GoLinkStart::start = "The Go program did not start correctly: `1`";
 GoLinkStart::nofile = "File not found: `1`";
 GoLinkStart::conn = "Could not connect to the Go program (`1`).";
 GoLinkStart::shadow = "`1` has the same name as a built-in symbol: use `2` for the Go function.";
+GoLinkStart::hidden = "`1` has definitions and hides the Go function `2`: use `2`, or Remove[`1`].";
 GoLinkStart::printlog = "\"PrintLog\" must be True, False, \"Debug\", \"Info\", \"Warn\" or \"Error\", not `1`.";
 GoLinkPrintLog::level = "The setting must be True, False, \"Debug\", \"Info\", \"Warn\" or \"Error\", not `1`.";
 GoLinkStart::reqmode = "ZMQ in REQ mode: calls cannot be interrupted.";
@@ -37,7 +38,7 @@ GoLinkDemoExecutable::nodemo = "No demo program for this platform (`1`).";
 
 Begin["`Private`"];
 
-$GoLinkVersion = "0.8.0";
+$GoLinkVersion = "0.8.1";
 $packageDirectory = DirectoryName[$InputFileName];
 
 $links = <||>;       (* link key -> GoLinkObject *)
@@ -121,11 +122,12 @@ transportFor[t_] := t;
 
 (* ---- Wolfram Language symbols for the Go functions ---- *)
 
-defineSymbols[link_GoLinkObject, ctx_String] := Module[{fs = functionList[link], shadowed = {}},
+defineSymbols[link_GoLinkObject, ctx_String] := Module[{fs = functionList[link], shadowed = {}, hidden = {}},
   If[! ListQ[fs], Return[$Failed]];
   Do[
    With[{name = f["Name"], usage = usageText[f]},
     If[Names["System`" <> name] =!= {}, AppendTo[shadowed, name]];
+    hidden = Join[hidden, clearHiding[name, ctx]];
     ToExpression[ctx <> name, InputForm,
      Function[s,
       Unprotect[s]; ClearAll[s];
@@ -137,7 +139,29 @@ defineSymbols[link_GoLinkObject, ctx_String] := Module[{fs = functionList[link],
    {f, fs}];
   If[! MemberQ[$ContextPath, ctx], AppendTo[$ContextPath, ctx]];
   Scan[Message[GoLinkStart::shadow, #, ctx <> #] &, shadowed];
+  Scan[Message[GoLinkStart::hidden, #[[1]], #[[2]]] &, hidden];
   ];
+
+(* A symbol with the same name in $Context or Global` comes first in the
+   search and hides the one of the Go function. Such a symbol is usually left
+   by an evaluation before GoLinkStart or after GoLinkStop, and has no
+   definitions: it is removed. One with definitions is the user's: it is kept,
+   and returned as {symbol, Go symbol} for a message. *)
+clearHiding[name_String, ctx_String] := Module[{hiding = {}},
+  Scan[
+   With[{full = # <> name},
+     If[Names[full] =!= {},
+      If[ToExpression[full, InputForm, emptySymbolQ],
+       Quiet[Remove[full]],
+       AppendTo[hiding, {full, ctx <> name}]]]] &,
+   DeleteCases[DeleteDuplicates[{$Context, "Global`"}], ctx]];
+  hiding];
+
+SetAttributes[emptySymbolQ, HoldAll];
+emptySymbolQ[s_Symbol] := OwnValues[s] === {} &&
+   And @@ (#[s] === {} & /@ {DownValues, UpValues, SubValues, NValues,
+       FormatValues, DefaultValues, Messages, Attributes, Options});
+emptySymbolQ[_] := False;
 
 (* the arrow between arguments and results in the usage messages; built from
    its code because \[RightArrow] is also an operator of the language *)

@@ -50,9 +50,20 @@ With[{link = GoLinkStart[exe, "DefineSymbols" -> False], want = If[$VersionNumbe
 
 runTests[transport_] := Module[{link, x, t, s, d, n, st, samples, big},
   log["\n===== " <> transport <> " ====="];
-  link = GoLinkStart[exe, "Transport" -> transport];
+  (* symbols named like Go functions in Global`: an empty one, as left by an
+     evaluation before GoLinkStart, and one with a definition of the user *)
+  ToExpression["Global`Greet"];
+  ToExpression["Global`Matrix[___] := \"mine\""];
+  link = Quiet[GoLinkStart[exe, "Transport" -> transport], GoLinkStart::hidden];
   If[Head[link] =!= GoLinkObject, log["FAIL  GoLinkStart"]; nFail++; Return[]];
   log["      " <> ToString[link]];
+  check["an empty Global` symbol is removed and does not hide the Go function",
+   Names["Global`Greet"] === {} && call["Context[Greet]"] === "GolinkDemo`" &&
+    StringQ[call["Greet[\"x\"]"]]];
+  check["a Global` symbol with definitions is kept, with a message",
+   call["Global`Matrix[1]"] === "mine" &&
+    GoLink`Private`clearHiding["Matrix", "GolinkDemo`"] === {{"Global`Matrix", "GolinkDemo`Matrix"}}];
+  Remove["Global`Matrix"];
 
   (* calls and conversions *)
   check["GoFunctions lists 16 functions", Length[Normal[GoFunctions[link]]] == 16];

@@ -26,7 +26,7 @@ cells = [
  ("Input", "link = GoLinkStart[GoLinkDemoExecutable[]]"),
  ("Text", "GoFunctions lists what the program offers: description, argument names and Go types, results, and whether a function can be interrupted or is a stream."),
  ("Input", "GoFunctions[link]"),
- ("Text", "The symbols live in a context named after the program, here GolinkDemo`, which is added to $ContextPath. GoLink never redefines a built-in symbol: a function with the name of one is left to GoCall, with a message."),
+ ("Text", "The symbols live in a context named after the program, here GolinkDemo`, which is added to $ContextPath. GoLink never redefines a built-in symbol: a function with the name of one is left to GoCall, with a message. A symbol with the same name in Global` would come first: if it has no definitions, as one left by evaluating Greet before GoLinkStart, it is removed; if it has definitions, it is kept, with a message."),
  ("Input", "Context[Add]"),
 
  ("Section", "2. Call Go functions"),

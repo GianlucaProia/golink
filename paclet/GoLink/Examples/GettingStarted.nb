@@ -9,7 +9,7 @@ Cell["GoLinkStart starts the program, connects to it over a local socket and def
 Cell["link = GoLinkStart[GoLinkDemoExecutable[]]", "Input"],
 Cell["GoFunctions lists what the program offers: description, argument names and Go types, results, and whether a function can be interrupted or is a stream.", "Text"],
 Cell["GoFunctions[link]", "Input"],
-Cell["The symbols live in a context named after the program, here GolinkDemo`, which is added to $ContextPath. GoLink never redefines a built-in symbol: a function with the name of one is left to GoCall, with a message.", "Text"],
+Cell["The symbols live in a context named after the program, here GolinkDemo`, which is added to $ContextPath. GoLink never redefines a built-in symbol: a function with the name of one is left to GoCall, with a message. A symbol with the same name in Global` would come first: if it has no definitions, as one left by evaluating Greet before GoLinkStart, it is removed; if it has definitions, it is kept, with a message.", "Text"],
 Cell["Context[Add]", "Input"],
 Cell["2. Call Go functions", "Section"],
 Cell["Add[2, 3]", "Input"],
