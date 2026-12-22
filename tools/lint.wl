@@ -18,11 +18,12 @@ Module[{root, files, scripts, failing, minConfidence, lints, show, bad, total = 
   failing = {"Scoping", "Warning", "Error", "Fatal"};
   files = {
     FileNameJoin[{root, "paclet", "GoLink", "Kernel", "GoLink.wl"}],
+    FileNameJoin[{root, "paclet", "GoLink", "Kernel", "GoCompile.wl"}],
     FileNameJoin[{root, "paclet", "GoLink", "PacletInfo.m"}],
     FileNameJoin[{root, "tests", "wl", "golink_tests.wl"}],
     FileNameJoin[{root, "tools", "build_and_test.wl"}],
     FileNameJoin[{root, "tools", "lint.wl"}]};
-  scripts = Rest[Rest[files]];
+  scripts = Drop[files, 3];
 
   If[Quiet[Needs["CodeInspector`"]] === $Failed,
     Print["CodeInspector is not installed. In Mathematica 12.1 install it once with\n",

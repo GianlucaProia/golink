@@ -24,6 +24,7 @@ GoLinkLog::usage = "GoLinkLog[link] gives the latest log records of the Go progr
 GoLinkLogLevel::usage = "GoLinkLogLevel[link] gives the minimum level of the records of golink.Log. GoLinkLogLevel[link, \"level\"] sets it: \"Debug\", \"Info\", \"Warn\" or \"Error\".";
 GoLinkStatus::usage = "GoLinkStatus[link] describes a running Go program: uptime, Go version, system, goroutines, memory, running calls and streams, waiting log records, log and print level, transport, and \"Functions\": for each function called so far, the number of calls, errors and panics and the total, mean and longest time in Go.";
 GoLinkPrintLog::usage = "GoLinkPrintLog[link] gives which log records are printed under the evaluating cell: \"Debug\", \"Info\", \"Warn\" or \"Error\" (the records from that level up, with the output of the program), or False. GoLinkPrintLog[link, setting] sets it; True is the same as \"Warn\". It only chooses among the records Go sends: records below GoLinkLogLevel are not created at all.";
+GoCompileSource::usage = "GoCompileSource[{{x, _Real}, {n, _Integer}, ...}, body] translates a typed Wolfram Language function, written as for Compile, into the source of a Go program that exports it with golink. As in Compile, the body may use numbers and Booleans, arithmetic, comparisons, And, Or, Not, elementary functions, Module (every variable with an initial value), If, Do, While, For and assignments. Option \"Name\" (default \"Compiled\"): the name of the Go function. Experimental.";
 GoStreamObject::usage = "GoStreamObject[...] represents a stream of values produced by a Go function.";
 
 GoLinkStart::start = "The Go program did not start correctly: `1`";
@@ -34,6 +35,8 @@ GoLinkStart::hidden = "`1` has definitions and hides the Go function `2`: use `2
 GoLinkStart::printlog = "\"PrintLog\" must be True, False, \"Debug\", \"Info\", \"Warn\" or \"Error\", not `1`.";
 GoLinkPrintLog::level = "The setting must be True, False, \"Debug\", \"Info\", \"Warn\" or \"Error\", not `1`.";
 GoLinkStart::reqmode = "ZMQ in REQ mode: calls cannot be interrupted.";
+GoCompileSource::unsupported = "`1` cannot be translated to Go: `2`.";
+GoCompileSource::name = "The \"Name\" must be a string starting with a capital letter, followed by letters and digits: `1`.";
 GoLinkDemoExecutable::nodemo = "No demo program for this platform (`1`).";
 
 Begin["`Private`"];
@@ -498,6 +501,9 @@ GoLinkStop[link : GoLinkObject[a_]] := (
 Format[GoLinkObject[a_Association]] :=
   "GoLinkObject[" <> FileNameTake[a["Executable"]] <> ", " <> a["Transport"] <>
    ", port " <> ToString[a["Port"]] <> "]";
+
+(* GoCompile: Wolfram Language functions translated into Go *)
+Get[FileNameJoin[{$packageDirectory, "GoCompile.wl"}]];
 
 End[];
 EndPackage[];

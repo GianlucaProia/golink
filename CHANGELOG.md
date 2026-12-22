@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Experimental `GoCompileSource[{{x, _Real}, {n, _Integer}}, body]`, written
+  as for `Compile`: translates a typed Wolfram Language function into the source of a Go
+  program that exports it with golink. The subset is the one of `Compile`:
+  numbers and Booleans, arithmetic, comparisons, logic, elementary functions,
+  `Module`, `If`, `Do`, `While`, `For`, assignments. Anything else fails with
+  `GoCompileSource::unsupported`.
+- `make check` runs `lint-wl` on every version of `WL_ALL`.
+- The analysis tools have fixed versions (staticcheck v0.8.2, govulncheck
+  v1.11.0, gosec v2.31.0) instead of `@latest`.
+
 ## 0.8.1 — 2026-12
 
 - `GoLinkStart` removes a symbol with the name of a Go function left without

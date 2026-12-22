@@ -29,8 +29,8 @@ endif
 KERNEL ?=
 export KERNEL
 
-# The versions make check tests the paclet with, one after the other; the
-# first one also runs lint-wl. Change them with make check WL_ALL="12.1 14.3".
+# The versions make check tests and lints the paclet with, one after the
+# other. Change them with make check WL_ALL="12.1 14.3".
 WL_ALL ?= 12.1 15.0
 LOCAL := $(if $(KERNEL),-local "$(KERNEL)")
 
@@ -46,6 +46,12 @@ COVERPKG := $(MODULE),$(MODULE)/wxf,$(MODULE)/internal/transport
 # go test -race needs cgo and a C compiler: make test-go RACE=-race
 RACE     ?=
 
+# Versions of the analysis tools, fixed so that the same code gives the same
+# results; update them by hand from time to time.
+STATICCHECK ?= honnef.co/go/tools/cmd/staticcheck@v0.8.2
+GOVULNCHECK ?= golang.org/x/vuln/cmd/govulncheck@v1.11.0
+GOSEC       ?= github.com/securego/gosec/v2/cmd/gosec@v2.31.0
+
 .DEFAULT_GOAL := build
 .PHONY: help build demo paclet notebook test check test-go test-wl cover fmt quality lint-wl security clean
 
@@ -55,7 +61,7 @@ help:
 	$(info make paclet     demo, then the .paclet archive in dist/, needs wolframscript)
 	$(info make notebook   regenerates the Getting Started notebook from tools/make_notebook.py, needs Python)
 	$(info make test       test-go and test-wl)
-	$(info make check      test-go, test-wl on every version of WL_ALL ($(WL_ALL)), lint-wl on the first)
+	$(info make check      test-go, then test-wl and lint-wl on every version of WL_ALL ($(WL_ALL)))
 	$(info make test-go    Go tests with coverage, updates .github/badges/coverage.svg)
 	$(info make test-wl    paclet tests in the Wolfram Language, updates .github/badges/wolfram-tests.svg)
 	$(info make cover      opens the coverage report of the last make test-go in the browser)
@@ -81,13 +87,13 @@ notebook:
 test: test-go test-wl
 
 # one make for each version, since KERNEL is chosen when the Makefile is read
-check: test-go $(addprefix test-wl-,$(WL_ALL)) lint-wl-first
+check: test-go $(addprefix test-wl-,$(WL_ALL)) $(addprefix lint-wl-,$(WL_ALL))
 
 test-wl-%:
 	$(MAKE) test-wl WL=$*
 
-lint-wl-first:
-	$(MAKE) lint-wl WL=$(firstword $(WL_ALL))
+lint-wl-%:
+	$(MAKE) lint-wl WL=$*
 
 test-go:
 	$(GO) test $(RACE) -count=1 -covermode=atomic -coverprofile=coverage.out -coverpkg=$(COVERPKG) ./...
@@ -105,14 +111,14 @@ fmt:
 quality:
 	$(GO) run ./tools/dev fmtcheck
 	$(GO) vet ./...
-	$(GO) run honnef.co/go/tools/cmd/staticcheck@latest ./...
+	$(GO) run $(STATICCHECK) ./...
 
 lint-wl:
 	$(WOLFRAMSCRIPT) -file tools/lint.wl $(LOCAL)
 
 security:
-	$(GO) run golang.org/x/vuln/cmd/govulncheck@latest ./...
-	$(GO) run github.com/securego/gosec/v2/cmd/gosec@latest -quiet -exclude-dir=tools ./...
+	$(GO) run $(GOVULNCHECK) ./...
+	$(GO) run $(GOSEC) -quiet -exclude-dir=tools ./...
 
 clean:
 	$(GO) run ./tools/dev clean

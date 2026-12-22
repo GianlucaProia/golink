@@ -369,7 +369,7 @@ Wolfram Language extensions.
 | `make demo` | only the demo executables, into `paclet/GoLink/Resources/bin` |
 | `make notebook` | regenerates `paclet/GoLink/Examples/GettingStarted.nb` from `tools/make_notebook.py` (needs Python) |
 | `make test` | `test-go` and `test-wl` |
-| `make check` | `test-go`, then `test-wl` on each version of `WL_ALL` (default `12.1 15.0`) and `lint-wl` on the first; stops at the first failure (`make -k check` goes on) |
+| `make check` | `test-go`, then `test-wl` and `lint-wl` on each version of `WL_ALL` (default `12.1 15.0`); stops at the first failure (`make -k check` goes on) |
 | `make test-go` | Go tests with coverage; updates the coverage badge |
 | `make test-wl` | builds, installs and tests the paclet with `wolframscript`; updates the Wolfram tests badge |
 | `make cover` | opens the coverage report of the last `make test-go` in the browser |

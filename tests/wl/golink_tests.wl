@@ -213,6 +213,69 @@ runTests[transport_] := Module[{link, x, t, s, d, n, st, samples, big},
 runTests["TCP"];
 runTests["ZMQ"];
 
+(* GoCompile: typed Wolfram Language functions translated into Go source.
+   The source is checked with gofmt -e (Go syntax) when Go is installed. *)
+gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad},
+  log["\n===== GoCompile ====="];
+  sum = GoCompileSource[{{x, _Real}, {n, _Integer}},
+     Module[{s = 0.}, Do[s += Sin[x i], {i, n}]; s]];
+  check["GoCompileSource: a typed function becomes a Go program",
+   StringQ[sum] && StringContainsQ[sum, "func Compiled(x float64, n int64) float64 {"] &&
+    StringContainsQ[sum, "math.Sin("] && StringContainsQ[sum, "golink.Export(\"Compiled\""]];
+  (* escape time of the Mandelbrot set at one point *)
+  escape = GoCompileSource[{{cr, _Real}, {ci, _Real}, {maxIter, _Integer}},
+     Module[{zr = 0., zi = 0., k = 0, t = 0.},
+      While[k < maxIter && zr^2 + zi^2 <= 4.,
+       t = zr^2 - zi^2 + cr;
+       zi = 2. zr zi + ci;
+       zr = t;
+       k++];
+      k], "Name" -> "Escape"];
+  check["GoCompileSource: Module, While and an Integer result",
+   StringQ[escape] && StringContainsQ[escape, "func Escape(cr float64, ci float64, maxIter int64) int64 {"] &&
+    ! StringContainsQ[escape, "math."]];
+  ints = GoCompileSource[{{n, _Integer}},
+     Module[{c = 0}, Do[If[Mod[k, 3] == 0, c += Quotient[k, 2], c--], {k, n, 1, -1}]; c + Abs[n]^2]];
+  check["GoCompileSource: Mod, Quotient and Abs of integers, a loop counting down",
+   StringQ[ints] && StringContainsQ[ints, "modInt("] && StringContainsQ[ints, "quotInt("] &&
+    StringContainsQ[ints, "absInt("] && StringContainsQ[ints, " >= "]];
+  logic = GoCompileSource[{{x, _Real}}, 0 < x < 1 || Not[x != 2]];
+  check["GoCompileSource: comparisons and logic give a bool", StringQ[logic] && StringContainsQ[logic, ") bool {"]];
+  check["GoCompileSource: what cannot be translated fails with a message",
+   Quiet[GoCompileSource[{{x, _Real}}, Integrate[x, x]]] === $Failed &&
+    Quiet[GoCompileSource[{x}, x]] === $Failed &&
+    Quiet[GoCompileSource[{{x, _Real}}, Module[{y}, y = x; y]]] === $Failed &&
+    Quiet[GoCompileSource[{{x, _Real}}, Module[{k = 0}, k = x; k]]] === $Failed &&
+    Quiet[GoCompileSource[{{x, _Real}}, Do[x, {3}]]] === $Failed];
+  (* a Do loop declares its variable: it was lost once, see iterSpec *)
+  check["GoCompile: the variable of a Do loop is declared",
+   Catch[Block[{GoLink`Private`$gcNames = {}, GoLink`Private`$gcHelpers = {}},
+      GoLink`Private`doLoops[Hold[s += i], {Hold[{i, 3}]}, Hold[Do[s += i, {i, 3}]],
+       <|"Global`s" -> <|"Go" -> "s", "Type" -> "Integer"|>|>]], "GoLinkGoCompile"] ===
+    {"{", "\tvar iEnd int64 = 3", "\tfor i := int64(1); i <= iEnd; i++ {", "\t\ts += i", "\t}", "}"}];
+  (* variables with the names of pattern variables of the generator *)
+  names = GoCompileSource[{{b, _Real}, {e, _Integer}},
+    Module[{t = b, init = 0., x = 1}, Do[init += t/e^2 + x s, {s, 1, e}]; init]];
+  check["GoCompileSource: any names for the variables (b, e, t, init, x, s)",
+   StringQ[names] && StringContainsQ[names, "func Compiled(b float64, e int64) float64 {"] &&
+    StringContainsQ[names, "for s := int64(1); s <= sEnd; s++ {"]];
+  srcs = Select[{sum, escape, ints, logic, names}, StringQ];
+  file = FileNameJoin[{$TemporaryDirectory, "golink_gocompile_test.go"}];
+  bad = {};
+  Do[
+   Export[file, src, "String"];
+   r = Quiet[RunProcess[{"gofmt", "-e", "-l", file}]];
+   If[! AssociationQ[r], Break[]];
+   If[r["ExitCode"] =!= 0, AppendTo[bad, src -> r["StandardError"]]],
+   {src, srcs}];
+  Quiet[DeleteFile[file]];
+  If[AssociationQ[r],
+   check["the generated sources are valid Go (gofmt -e)", Length[srcs] == 5 && bad === {}];
+   Scan[log["      " <> #[[2]] <> "\n" <> #[[1]]] &, bad],
+   log["SKIP  the generated sources are valid Go: gofmt not found"]]];
+
+gocompileTests[];
+
 log["\n" <> ToString[nPass] <> " passed, " <> ToString[nFail] <> " failed"];
 Export[FileNameJoin[{$testDir, "golink_tests_results.txt"}], StringRiffle[results, "\n"], "Text"];
 Print["Results written to ", FileNameJoin[{$testDir, "golink_tests_results.txt"}]];
