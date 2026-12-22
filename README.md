@@ -277,12 +277,42 @@ GoLinkStop[f]
 ```
 
 The subset is the one of `Compile`: integers (`int64`), reals (`float64`)
-and Booleans; arithmetic, comparisons, `And`, `Or`, `Not`; elementary
-functions; `Mod`, `Quotient`, `Min`, `Max`, `Floor`, `Round`, `Boole`;
-`Module` (every variable with an initial value, which gives its type), `If`,
-`Do`, `While`, `For` and assignments. Anything else, such as `Integrate` or
-lists, fails with a message: no Go code is better than wrong Go code.
-Integers are 64-bit, as in Go: there are no big integers.
+and Booleans, and vectors and matrices of numbers (`{v, _Real, 1}`,
+`{m, _Integer, 2}`); arithmetic (elementwise on vectors), comparisons, `And`,
+`Or`, `Not`; elementary functions (listable on vectors); `Mod`, `Quotient`,
+`Min`, `Max`, `Floor`, `Round`, `Boole`; `Part` (from 1, negative from the
+end), `Length`, `Total`, `Dot`, `ConstantArray`, `Table`; `Module` (every
+variable with an initial value, which gives its type), `If`, `Do`, `While`,
+`For` and assignments, also to parts (`v[[i]] = x`). Anything else, such as
+`Integrate`, fails with a message: no Go code is better than wrong Go code.
+Integers are 64-bit, as in Go: there are no big integers. A part that does
+not exist gives a `Failure`, as other panics in Go.
+
+`ParallelTable` computes the elements of its first iterator on one goroutine
+per core, without subkernels:
+
+```wolfram
+mandelbrot = GoCompile[{{w, _Integer}, {h, _Integer}, {maxIter, _Integer}},
+  ParallelTable[
+   Module[{cr = -2. + 3. (i - 1)/(w - 1), ci = -1. + 2. (j - 1)/(h - 1),
+     zr = 0., zi = 0., k = 0, t = 0.},
+    While[k < maxIter && zr^2 + zi^2 <= 4.,
+     t = zr^2 - zi^2 + cr; zi = 2. zr zi + ci; zr = t; k++];
+    k], {j, h}, {i, w}]];
+ArrayPlot[mandelbrot[600, 400, 200]]
+```
+
+In a script, load GoLink with `Needs["GoLink`"]` as a statement of its own,
+before the code that uses `GoCompile`: the Wolfram Language reads a whole
+expression (a `Module`, say) before evaluating it, so a `Needs` inside the same
+expression comes too late, `GoCompile` is created in `Global`` and its
+arguments are evaluated. In a notebook every cell is read when it is
+evaluated, and there is no such problem.
+
+Inside `ParallelTable` only the variables of a `Module` inside it can change:
+the goroutines never write the same variable. `make bench-gocompile` compares
+this function with the one written in Go by hand in the demo and with
+`Compile`.
 
 Go must be installed (`go` on the path, or the option `"GoExecutable"`).
 The build is kept in `$UserBaseDirectory/ApplicationData/GoLink/compiled`

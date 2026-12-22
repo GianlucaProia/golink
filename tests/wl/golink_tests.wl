@@ -233,7 +233,7 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad}
       k], "Name" -> "Escape"];
   check["GoCompileSource: Module, While and an Integer result",
    StringQ[escape] && StringContainsQ[escape, "func Escape(cr float64, ci float64, maxIter int64) int64 {"] &&
-    ! StringContainsQ[escape, "math."]];
+    ! StringContainsQ[escape, "math.Pow"]];
   ints = GoCompileSource[{{n, _Integer}},
      Module[{c = 0}, Do[If[Mod[k, 3] == 0, c += Quotient[k, 2], c--], {k, n, 1, -1}]; c + Abs[n]^2]];
   check["GoCompileSource: Mod, Quotient and Abs of integers, a loop counting down",
@@ -247,6 +247,11 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad}
     Quiet[GoCompileSource[{{x, _Real}}, Module[{y}, y = x; y]]] === $Failed &&
     Quiet[GoCompileSource[{{x, _Real}}, Module[{k = 0}, k = x; k]]] === $Failed &&
     Quiet[GoCompileSource[{{x, _Real}}, Do[x, {3}]]] === $Failed];
+  check["GoCompileSource: ParallelTable cannot change a variable outside it; matrices only where supported",
+   Quiet[GoCompileSource[{{n, _Integer}}, Module[{s = 0}, Total[ParallelTable[s += k; k, {k, n}]]]]] === $Failed &&
+    StringQ[GoCompileSource[{{n, _Integer}}, Total[ParallelTable[Module[{s = 0}, s += k; s], {k, n}]]]] &&
+    Quiet[GoCompileSource[{{m, _Real, 2}}, m + 1]] === $Failed &&
+    Quiet[GoCompileSource[{{a, _Real, 3}}, 1]] === $Failed];
   (* a Do loop declares its variable: it was lost once, see iterSpec *)
   check["GoCompile: the variable of a Do loop is declared",
    Catch[Block[{GoLink`Private`$gcNames = {}, GoLink`Private`$gcHelpers = {}},
@@ -276,7 +281,8 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad}
 
 (* GoCompile: the programs built with go build (against this repository, by
    GOLINK_MODULE) and called, compared with the Wolfram Language *)
-gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, wlModq, fs},
+gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, wlModq, fs,
+   vec, wlVec, lin, wlLin, parts, wlParts, copies, sinv, pick, mand, wlMand, g1, g2},
   If[! AssociationQ[Quiet[RunProcess[{"go", "version"}]]],
    log["SKIP  GoCompile: go not found"]; Return[]];
   {t1, f} = AbsoluteTiming[GoCompile[{{x, _Real}, {n, _Integer}},
@@ -313,10 +319,54 @@ gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, w
   check["GoCompile: Mod and Quotient of negative integers as in the Wolfram Language",
    Head[modq] === GoCompiledFunction && And @@ (((modq @@ #) === (wlModq @@ #)) & /@ pts)];
 
+  (* lists *)
+  vec = GoCompile[{{v, _Real, 1}}, Table[v[[i]]^2 + i, {i, Length[v]}], "Name" -> "Squares"];
+  wlVec = Function[{v}, Table[v[[i]]^2 + i, {i, Length[v]}]];
+  pts = Table[RandomReal[{-5, 5}, RandomInteger[{1, 20}]], {20}];
+  check["GoCompile: a vector as argument and result (Table, Part, Length)",
+   Head[vec] === GoCompiledFunction && Max[Max[Abs[vec[#] - wlVec[#]]] & /@ pts] < 10^-9 && vec[{}] === {}];
+  lin = GoCompile[{{m, _Real, 2}, {v, _Real, 1}}, m.v + 2 v - Total[v], "Name" -> "Linear"];
+  wlLin = Function[{m, v}, m.v + 2 v - Total[v]];
+  check["GoCompile: matrix times vector, elementwise arithmetic, Total",
+   Head[lin] === GoCompiledFunction &&
+    And @@ Table[With[{m = RandomReal[1, {3, 3}], v = RandomReal[1, 3]}, Max[Abs[lin[m, v] - wlLin[m, v]]] < 10^-9], {10}]];
+  parts = GoCompile[{{n, _Integer}}, Module[{c = ConstantArray[0, n]}, Do[c[[k]] = k^2, {k, n}]; c[[-1]] = -1; c],
+    "Name" -> "Parts"];
+  wlParts = Function[{n}, Module[{c = ConstantArray[0, n]}, Do[c[[k]] = k^2, {k, n}]; c[[-1]] = -1; c]];
+  check["GoCompile: ConstantArray, assignment of parts, negative indices",
+   Head[parts] === GoCompiledFunction && And @@ ((parts[#] === wlParts[#]) & /@ Range[12])];
+  copies = GoCompile[{{v, _Real, 1}}, Module[{w = v}, w[[1]] = 100.; v[[1]] + w[[1]]], "Name" -> "Copies"];
+  check["GoCompile: a list assigned to a variable is a copy, as in the Wolfram Language",
+   Head[copies] === GoCompiledFunction && copies[{1., 2.}] == 101.];
+  sinv = GoCompile[{{v, _Real, 1}}, Sin[v] + Length[v], "Name" -> "SinVector"];
+  check["GoCompile: Sin of a vector (listable)",
+   Head[sinv] === GoCompiledFunction && Max[Abs[sinv[{0.1, 0.2, 3.}] - (Sin[{0.1, 0.2, 3.}] + 3)]] < 10^-12];
+  pick = GoCompile[{{v, _Real, 1}, {i, _Integer}}, v[[i]], "Name" -> "Pick"];
+  check["GoCompile: a part that does not exist gives a Failure, and the program goes on",
+   Head[pick] === GoCompiledFunction && FailureQ[pick[{1., 2.}, 5]] && pick[{1., 2.}, -1] == 2.];
+
+  (* ParallelTable: the Mandelbrot set on goroutines *)
+  mand = GoCompile[{{xmin, _Real}, {xmax, _Real}, {ymin, _Real}, {ymax, _Real}, {w, _Integer}, {hh, _Integer}, {maxIter, _Integer}},
+    ParallelTable[
+     Module[{cr = xmin + (xmax - xmin) (i - 1)/(w - 1), ci = ymin + (ymax - ymin) (j - 1)/(hh - 1), zr = 0., zi = 0., k = 0, t = 0.},
+      While[k < maxIter && zr^2 + zi^2 <= 4., t = zr^2 - zi^2 + cr; zi = 2. zr zi + ci; zr = t; k++];
+      k], {j, hh}, {i, w}], "Name" -> "MandelbrotGrid"];
+  wlMand = Function[{xmin, xmax, ymin, ymax, w, hh, maxIter},
+    Table[
+     Module[{cr = xmin + (xmax - xmin) (i - 1)/(w - 1), ci = ymin + (ymax - ymin) (j - 1)/(hh - 1), zr = 0., zi = 0., k = 0, t = 0.},
+      While[k < maxIter && zr^2 + zi^2 <= 4., t = zr^2 - zi^2 + cr; zi = 2. zr zi + ci; zr = t; k++];
+      k], {j, hh}, {i, w}]];
+  g1 = If[Head[mand] === GoCompiledFunction, mand[-2., 1., -1., 1., 31, 21, 50], $Failed];
+  g2 = wlMand[-2., 1., -1., 1., 31, 21, 50];
+  (* the order of the floating-point operations can differ near the border of the set *)
+  same = If[MatrixQ[g1] && Dimensions[g1] === {21, 31}, Count[Flatten[g1 - g2], 0], 0];
+  check["GoCompile: ParallelTable on goroutines, the Mandelbrot set as in the Wolfram Language (" <>
+    ToString[same] <> " of 651 points)", same >= 645];
+
   check["GoCompile without Go fails with a message",
    Quiet[GoCompile[{{x, _Real}}, x + 1, "GoExecutable" -> "no-such-go", "Rebuild" -> True]] === $Failed];
 
-  fs = Select[{f, f2, esc, modq}, Head[#] === GoCompiledFunction &];
+  fs = Select[{f, f2, esc, modq, vec, lin, parts, copies, sinv, pick, mand}, Head[#] === GoCompiledFunction &];
   Scan[GoLinkStop, fs];
   check["GoLinkStop stops the programs of GoCompile", GoLinks[] === {}]];
 

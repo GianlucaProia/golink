@@ -13,6 +13,16 @@
   `GoCompiledFunction` to call as `f[x, n]`. Go must be installed.
   `GOLINK_MODULE` or the option `"GoLinkModule"` use a local copy of the
   golink module; `make test-wl` sets it to the repository.
+- GoCompile with lists: vectors and matrices of numbers as arguments, values
+  and results; `Part` (also negative, also assigned), `Length`, `Total`,
+  `Dot`, `ConstantArray`, `Table`, elementwise arithmetic and listable
+  elementary functions on vectors. Lists are copied when assigned, as in the
+  Wolfram Language. The helpers in Go are in
+  `Resources/GoCompile/helpers.go.txt`.
+- `ParallelTable` in GoCompile: the elements on one goroutine per core; a
+  panic in a goroutine becomes a `Failure`. `make bench-gocompile` compares
+  the Mandelbrot set written in the Wolfram Language with Go written by hand
+  and with `Compile`.
 - `make check` runs `lint-wl` on every version of `WL_ALL`.
 - The analysis tools have fixed versions (staticcheck v0.8.2, govulncheck
   v1.11.0, gosec v2.31.0) instead of `@latest`.

@@ -53,7 +53,7 @@ GOVULNCHECK ?= golang.org/x/vuln/cmd/govulncheck@v1.11.0
 GOSEC       ?= github.com/securego/gosec/v2/cmd/gosec@v2.31.0
 
 .DEFAULT_GOAL := build
-.PHONY: help build demo paclet notebook test check test-go test-wl cover fmt quality lint-wl security clean
+.PHONY: help build demo paclet notebook test check test-go test-wl cover fmt quality lint-wl security bench-gocompile clean
 
 help:
 	$(info make            demo executables and dist/GoLink-VERSION.paclet, same as make build)
@@ -68,6 +68,7 @@ help:
 	$(info make fmt        formats the Go code)
 	$(info make quality    gofmt check, go vet, staticcheck)
 	$(info make lint-wl    CodeInspector on the Wolfram Language code, needs wolframscript)
+	$(info make bench-gocompile  GoCompile against Go by hand and Compile, on the Mandelbrot set)
 	$(info make security   govulncheck for known vulnerabilities, gosec for code analysis)
 	$(info make clean      removes dist/, coverage files, demo executables and test results)
 	$(info Wolfram targets on an installed version: make test-wl WL=12.1 (or KERNEL=path of the kernel))
@@ -115,6 +116,10 @@ quality:
 
 lint-wl:
 	$(WOLFRAMSCRIPT) -file tools/lint.wl $(LOCAL)
+
+# after make test-wl, which installs the paclet
+bench-gocompile:
+	$(WOLFRAMSCRIPT) -file tools/bench_gocompile.wl $(LOCAL)
 
 security:
 	$(GO) run $(GOVULNCHECK) ./...

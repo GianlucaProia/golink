@@ -22,7 +22,8 @@ Module[{root, files, scripts, failing, minConfidence, lints, show, bad, total = 
     FileNameJoin[{root, "paclet", "GoLink", "PacletInfo.m"}],
     FileNameJoin[{root, "tests", "wl", "golink_tests.wl"}],
     FileNameJoin[{root, "tools", "build_and_test.wl"}],
-    FileNameJoin[{root, "tools", "lint.wl"}]};
+    FileNameJoin[{root, "tools", "lint.wl"}],
+    FileNameJoin[{root, "tools", "bench_gocompile.wl"}]};
   scripts = Drop[files, 3];
 
   If[Quiet[Needs["CodeInspector`"]] === $Failed,
