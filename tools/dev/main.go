@@ -174,7 +174,8 @@ func coverage(profile, badge string) error {
 }
 
 // testWL runs tools/build_and_test.wl with wolframscript (WOLFRAMSCRIPT
-// overrides the command, KERNEL chooses the kernel), then writes a badge from
+// overrides the command, KERNEL chooses the kernel, GOLINK_MODULE is set to
+// the repository for GoCompile), then writes a badge from
 // the summary line of tests/wl/golink_tests_results.txt. It fails if the
 // tests failed.
 func testWL(badge string) error {
@@ -196,6 +197,11 @@ func testWL(badge string) error {
 	}
 	cmd := exec.Command(ws, args...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	// GoCompile in the tests builds against this repository, not the
+	// published module
+	if root, err := os.Getwd(); err == nil {
+		cmd.Env = append(os.Environ(), "GOLINK_MODULE="+root)
+	}
 	runErr := cmd.Run()
 	if _, ok := runErr.(*exec.Error); ok {
 		return fmt.Errorf("cannot run %s: %v (install it or set WOLFRAMSCRIPT to its path)", ws, runErr)

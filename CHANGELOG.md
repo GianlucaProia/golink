@@ -8,6 +8,11 @@
   numbers and Booleans, arithmetic, comparisons, logic, elementary functions,
   `Module`, `If`, `Do`, `While`, `For`, assignments. Anything else fails with
   `GoCompileSource::unsupported`.
+- Experimental `GoCompile`: the same translation, built with `go build`
+  (kept under a hash of the source, so built once) and started; it gives a
+  `GoCompiledFunction` to call as `f[x, n]`. Go must be installed.
+  `GOLINK_MODULE` or the option `"GoLinkModule"` use a local copy of the
+  golink module; `make test-wl` sets it to the repository.
 - `make check` runs `lint-wl` on every version of `WL_ALL`.
 - The analysis tools have fixed versions (staticcheck v0.8.2, govulncheck
   v1.11.0, gosec v2.31.0) instead of `@latest`.

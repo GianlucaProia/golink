@@ -274,7 +274,54 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad}
    Scan[log["      " <> #[[2]] <> "\n" <> #[[1]]] &, bad],
    log["SKIP  the generated sources are valid Go: gofmt not found"]]];
 
+(* GoCompile: the programs built with go build (against this repository, by
+   GOLINK_MODULE) and called, compared with the Wolfram Language *)
+gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, wlModq, fs},
+  If[! AssociationQ[Quiet[RunProcess[{"go", "version"}]]],
+   log["SKIP  GoCompile: go not found"]; Return[]];
+  {t1, f} = AbsoluteTiming[GoCompile[{{x, _Real}, {n, _Integer}},
+     Module[{s = 0.}, Do[s += Sin[x i], {i, n}]; s], "Name" -> "SinSum", "Rebuild" -> True]];
+  check["GoCompile builds and starts the program (" <> ms[t1] <> ")", Head[f] === GoCompiledFunction];
+  If[Head[f] =!= GoCompiledFunction, Return[]];
+  wl = Function[{x, n}, Module[{s = 0.}, Do[s += Sin[x i], {i, n}]; s]];
+  pts = Table[{RandomReal[{-3, 3}], RandomInteger[{0, 40}]}, {50}];
+  check["GoCompile: the result of the Wolfram Language on 50 random inputs",
+   Max[Abs[(f @@ #) - (wl @@ #)] & /@ pts] < 10^-9];
+  check["GoCompile: an Integer where a Real is expected", Abs[f[1, 10] - wl[1., 10]] < 10^-9];
+  {t2, f2} = AbsoluteTiming[GoCompile[{{x, _Real}, {n, _Integer}},
+     Module[{s = 0.}, Do[s += Sin[x i], {i, n}]; s], "Name" -> "SinSum"]];
+  check["GoCompile: the same function again is not rebuilt (" <> ms[t2] <> ")",
+   Head[f2] === GoCompiledFunction && f2["Executable"] === f["Executable"] && t2 < t1 && f2[0.5, 7] == f[0.5, 7]];
+
+  esc = GoCompile[{{cr, _Real}, {ci, _Real}, {maxIter, _Integer}},
+    Module[{zr = 0., zi = 0., k = 0, t = 0.},
+     While[k < maxIter && zr^2 + zi^2 <= 4., t = zr^2 - zi^2 + cr; zi = 2. zr zi + ci; zr = t; k++];
+     k], "Name" -> "Escape"];
+  wlEsc = Function[{cr, ci, maxIter},
+    Module[{zr = 0., zi = 0., k = 0, t = 0.},
+     While[k < maxIter && zr^2 + zi^2 <= 4., t = zr^2 - zi^2 + cr; zi = 2. zr zi + ci; zr = t; k++];
+     k]];
+  pts = Table[{RandomReal[{-2, 1}], RandomReal[{-1.5, 1.5}], 100}, {50}];
+  (* the order of the floating-point sums can differ near the border of the set *)
+  same = If[Head[esc] === GoCompiledFunction, Count[((esc @@ #) === (wlEsc @@ #)) & /@ pts, True], 0];
+  check["GoCompile: escape times of the Mandelbrot set as in the Wolfram Language (" <> ToString[same] <> " of 50)",
+   same >= 48];
+
+  modq = GoCompile[{{a, _Integer}, {b, _Integer}}, Mod[a, b] + 100 Quotient[a, b] + Boole[a > b], "Name" -> "ModQuotient"];
+  wlModq = Function[{a, b}, Mod[a, b] + 100 Quotient[a, b] + Boole[a > b]];
+  pts = Select[RandomInteger[{-30, 30}, {60, 2}], #[[2]] != 0 &];
+  check["GoCompile: Mod and Quotient of negative integers as in the Wolfram Language",
+   Head[modq] === GoCompiledFunction && And @@ (((modq @@ #) === (wlModq @@ #)) & /@ pts)];
+
+  check["GoCompile without Go fails with a message",
+   Quiet[GoCompile[{{x, _Real}}, x + 1, "GoExecutable" -> "no-such-go", "Rebuild" -> True]] === $Failed];
+
+  fs = Select[{f, f2, esc, modq}, Head[#] === GoCompiledFunction &];
+  Scan[GoLinkStop, fs];
+  check["GoLinkStop stops the programs of GoCompile", GoLinks[] === {}]];
+
 gocompileTests[];
+gocompileRunTests[];
 
 log["\n" <> ToString[nPass] <> " passed, " <> ToString[nFail] <> " failed"];
 Export[FileNameJoin[{$testDir, "golink_tests_results.txt"}], StringRiffle[results, "\n"], "Text"];

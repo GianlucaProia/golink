@@ -469,6 +469,62 @@ forStmt[hs_List, h_, env_] := Module[{start, c, incr, body},
      {"for ; " <> c["Code"] <> "; " <> First[incr] <> " {"}, indent[body], {"}"}]], {"}"}]];
 
 (* ---------------------------------------------------------------------- *)
+(* GoCompile: the program is built with go build and started with GoLink.
+   The build is kept in a directory named by a hash of the source: the same
+   function is built once. GOLINK_MODULE (set by make test-wl) or the option
+   "GoLinkModule" make the program use a local copy of the golink module, as
+   in development; otherwise go downloads the version of this paclet. *)
+
+Options[GoCompile] = {"Name" -> "Compiled", "GoLinkModule" -> Automatic,
+   "GoExecutable" -> "go", "Rebuild" -> False, "Transport" -> Automatic};
+SetAttributes[GoCompile, HoldAll];
+
+GoCompile[params_, body_, opts : OptionsPattern[]] := Module[
+  {name, go, module, src, dir, exe, link},
+  name = OptionValue[GoCompile, {opts}, "Name"];
+  go = OptionValue[GoCompile, {opts}, "GoExecutable"];
+  module = OptionValue[GoCompile, {opts}, "GoLinkModule"];
+  src = With[{nm = name}, GoCompileSource[params, body, "Name" -> nm]];
+  If[! StringQ[src], Return[$Failed]];
+  If[module === Automatic, module = Environment["GOLINK_MODULE"]];
+  If[! StringQ[module] || module === "", module = None];
+  dir = FileNameJoin[{$UserBaseDirectory, "ApplicationData", "GoLink", "compiled",
+     StringTake[Hash[{src, module, $GoLinkVersion, $SystemID}, "SHA256", "HexString"], 16]}];
+  exe = FileNameJoin[{dir, name <> If[$OperatingSystem === "Windows", ".exe", ""]}];
+  If[TrueQ[OptionValue[GoCompile, {opts}, "Rebuild"]] || ! FileExistsQ[exe],
+   If[goBuild[go, dir, exe, src, module] =!= True, Return[$Failed]]];
+  link = GoLinkStart[exe, "DefineSymbols" -> False,
+    "Transport" -> OptionValue[GoCompile, {opts}, "Transport"]];
+  If[Head[link] =!= GoLinkObject, Return[$Failed]];
+  GoCompiledFunction[<|"Name" -> name, "Arguments" -> argNames[Hold[params]],
+    "Link" -> link, "Executable" -> exe, "Source" -> src|>]];
+
+argNames[h_Hold] := Replace[heldArgs[h], Hold[{gcSym_Symbol, _}] :> SymbolName[Unevaluated[gcSym]], {1}];
+
+(* main.go and go.mod in dir, then go mod tidy and go build; True or False *)
+goBuild[go_String, dir_String, exe_String, src_String, module_] := Module[{mod, r},
+  Quiet[CreateDirectory[dir, CreateIntermediateDirectories -> True]];
+  Export[FileNameJoin[{dir, "main.go"}], src, "String"];
+  mod = "module golinkcompiled\n\ngo 1.24\n\nrequire github.com/GianlucaProia/golink " <>
+    If[module === None, "v" <> $GoLinkVersion,
+     (* a local copy, as in development: forward slashes, quoted *)
+     "v0.0.0\n\nreplace github.com/GianlucaProia/golink => \"" <> StringReplace[module, "\\" -> "/"] <> "\""] <> "\n";
+  Export[FileNameJoin[{dir, "go.mod"}], mod, "String"];
+  r = Quiet[RunProcess[{go, "mod", "tidy"}, ProcessDirectory -> dir]];
+  If[! AssociationQ[r], Message[GoCompile::nogo, go]; Return[False]];
+  If[r["ExitCode"] =!= 0, Message[GoCompile::build, r["StandardError"]]; Return[False]];
+  r = RunProcess[{go, "build", "-o", exe, "."}, ProcessDirectory -> dir];
+  If[r["ExitCode"] =!= 0, Message[GoCompile::build, r["StandardError"]]; Return[False]];
+  True];
+
+(* f[args]: a call of the Go function; f["Source"] and the other properties *)
+GoCompiledFunction[a_Association][prop : "Name" | "Arguments" | "Link" | "Executable" | "Source"] := a[prop];
+GoCompiledFunction[a_Association][args___] := GoCall[a["Link"], a["Name"], args];
+GoCompiledFunction /: GoLinkStop[GoCompiledFunction[a_Association]] := GoLinkStop[a["Link"]];
+Format[GoCompiledFunction[a_Association]] :=
+  "GoCompiledFunction[" <> a["Name"] <> ", {" <> StringRiffle[a["Arguments"], ", "] <> "}]";
+
+(* ---------------------------------------------------------------------- *)
 (* helpers added to the program when used *)
 
 helperCode["absInt"] = "func absInt(a int64) int64 {\n\tif a < 0 {\n\t\treturn -a\n\t}\n\treturn a\n}\n";

@@ -262,6 +262,37 @@ and streams, waiting log records, log and print level, transport, and for each
 function called so far the number of calls, errors and panics and the total,
 mean and longest time in Go, as a Dataset.
 
+## GoCompile (experimental)
+
+`GoCompile` translates a typed Wolfram Language function into Go, builds it
+and starts it, without writing Go by hand. The function is written as for
+`Compile`:
+
+```wolfram
+f = GoCompile[{{x, _Real}, {n, _Integer}},
+  Module[{s = 0.}, Do[s += Sin[x i], {i, n}]; s]];
+f[0.5, 1000]
+f["Source"]   (* the Go program *)
+GoLinkStop[f]
+```
+
+The subset is the one of `Compile`: integers (`int64`), reals (`float64`)
+and Booleans; arithmetic, comparisons, `And`, `Or`, `Not`; elementary
+functions; `Mod`, `Quotient`, `Min`, `Max`, `Floor`, `Round`, `Boole`;
+`Module` (every variable with an initial value, which gives its type), `If`,
+`Do`, `While`, `For` and assignments. Anything else, such as `Integrate` or
+lists, fails with a message: no Go code is better than wrong Go code.
+Integers are 64-bit, as in Go: there are no big integers.
+
+Go must be installed (`go` on the path, or the option `"GoExecutable"`).
+The build is kept in `$UserBaseDirectory/ApplicationData/GoLink/compiled`
+under a hash of the source, so the same function is built once (`"Rebuild"
+-> True` builds it again). The program downloads the golink module of the
+same version as the paclet, or uses a local copy given by the option
+`"GoLinkModule"` or the environment variable `GOLINK_MODULE`.
+`GoCompileSource` gives only the Go source, to keep or to build elsewhere:
+the program runs without the Wolfram Language.
+
 ## Transports
 
 | | TCP, 12.1 | ZMQ, 12.1 | TCP, 15.0 | ZMQ, 15.0 |
