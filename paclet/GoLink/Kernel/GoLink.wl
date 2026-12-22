@@ -25,7 +25,8 @@ GoLinkLogLevel::usage = "GoLinkLogLevel[link] gives the minimum level of the rec
 GoLinkStatus::usage = "GoLinkStatus[link] describes a running Go program: uptime, Go version, system, goroutines, memory, running calls and streams, waiting log records, log and print level, transport, and \"Functions\": for each function called so far, the number of calls, errors and panics and the total, mean and longest time in Go.";
 GoLinkPrintLog::usage = "GoLinkPrintLog[link] gives which log records are printed under the evaluating cell: \"Debug\", \"Info\", \"Warn\" or \"Error\" (the records from that level up, with the output of the program), or False. GoLinkPrintLog[link, setting] sets it; True is the same as \"Warn\". It only chooses among the records Go sends: records below GoLinkLogLevel are not created at all.";
 GoCompileSource::usage = "GoCompileSource[{{x, _Real}, {n, _Integer}, ...}, body] translates a typed Wolfram Language function, written as for Compile, into the source of a Go program that exports it with golink. As in Compile, the body may use numbers, Booleans, vectors and matrices of numbers ({v, _Real, 1}), arithmetic, comparisons, And, Or, Not, elementary functions, Part, Length, Total, Dot, ConstantArray, Table, ParallelTable (on goroutines), Module (every variable with an initial value), If, Do, While, For and assignments. Option \"Name\" (default \"Compiled\"): the name of the Go function. Experimental.";
-GoCompile::usage = "GoCompile[{{x, _Real}, {n, _Integer}, ...}, body] translates the function as GoCompileSource does, builds it with go build and starts it, and gives a GoCompiledFunction to call as f[x, n]. The same function is built once and kept. Go must be installed. Options: \"Name\", \"GoExecutable\" (default \"go\"), \"GoLinkModule\" (a local copy of the golink module), \"Rebuild\" (default False), \"Transport\". Experimental.";
+GoCompile::usage = "GoCompile[{{x, _Real}, {n, _Integer}, ...}, body] translates the function as GoCompileSource does, builds it with go build and starts it, and gives a GoCompiledFunction to call as f[x, n]. The same function is built once and kept. Go must be installed. Options: \"Name\" (Automatic: Compiled and the start of a hash of the function), \"GoExecutable\" (default \"go\"), \"GoLinkModule\" (a local copy of the golink module), \"CacheDirectory\" (where the programs are kept; Automatic: GOLINK_CACHE or $UserBaseDirectory/ApplicationData/GoLink/compiled), \"Rebuild\" (default False), \"Transport\". Experimental.";
+GoCompileClear::usage = "GoCompileClear[] removes the programs kept by GoCompile; GoCompileClear[dir] those in dir. It gives the directory. Stop the compiled functions first: on Windows a running program cannot be removed.";
 GoCompiledFunction::usage = "GoCompiledFunction[...] is a Wolfram Language function compiled into Go by GoCompile: f[args] calls it, f[\"Source\"] gives the Go source, GoLinkStop[f] stops its program.";
 GoStreamObject::usage = "GoStreamObject[...] represents a stream of values produced by a Go function.";
 
@@ -39,13 +40,14 @@ GoLinkPrintLog::level = "The setting must be True, False, \"Debug\", \"Info\", \
 GoLinkStart::reqmode = "ZMQ in REQ mode: calls cannot be interrupted.";
 GoCompile::nogo = "Go was not found (`1`): install it from https://go.dev/dl, or give its path with the option \"GoExecutable\".";
 GoCompile::build = "go build failed:\n`1`";
+GoCompileClear::busy = "`1` could not be removed completely: stop the compiled functions with GoLinkStop first.";
 GoCompileSource::unsupported = "`1` cannot be translated to Go: `2`.";
 GoCompileSource::name = "The \"Name\" must be a string starting with a capital letter, followed by letters and digits: `1`.";
 GoLinkDemoExecutable::nodemo = "No demo program for this platform (`1`).";
 
 Begin["`Private`"];
 
-$GoLinkVersion = "0.8.1";
+$GoLinkVersion = "0.9.0";
 $packageDirectory = DirectoryName[$InputFileName];
 
 $links = <||>;       (* link key -> GoLinkObject *)

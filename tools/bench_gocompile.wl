@@ -73,9 +73,11 @@ Module[{root, gw = 600, gh = 400, gIter = 200, args, best, gc, gcSeq, link,
        While[k < maxIter && zr^2 + zi^2 <= 4., t = zr^2 - zi^2 + cr; zi = 2. zr zi + ci; zr = t; k++];
        k], RuntimeAttributes -> {Listable}, Parallelization -> True, CompilationTarget -> "C"],
      $Failed]];
-  If[Head[cfC] === CompiledFunction && ! StringContainsQ[ToString[InputForm[cfC]], "WVM"],
+  (* without a C compiler Compile goes back to the WVM without saying so: a
+     function compiled to C holds a LibraryFunction *)
+  If[Head[cfC] === CompiledFunction && StringContainsQ[ToString[InputForm[cfC]], "LibraryFunction"],
    AppendTo[rows, {"Compile (C, Listable, parallel)", best[cfC[crGrid, ciGrid, gIter] &]}],
-   Print["Compile to C: no C compiler, skipped\n"]];
+   Print["Compile to C: no C compiler found, skipped\n"]];
 
   (* the Wolfram Language not compiled, on 1/16 of the points *)
   small = {-2., 1., -1., 1., gw/4, gh/4, gIter};

@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 — 2026-12
+
+GoCompile: typed Wolfram Language functions compiled into Go, with
+ParallelTable on goroutines.
+
 
 - Experimental `GoCompileSource[{{x, _Real}, {n, _Integer}}, body]`, written
   as for `Compile`: translates a typed Wolfram Language function into the source of a Go
@@ -13,6 +17,11 @@
   `GoCompiledFunction` to call as `f[x, n]`. Go must be installed.
   `GOLINK_MODULE` or the option `"GoLinkModule"` use a local copy of the
   golink module; `make test-wl` sets it to the repository.
+- GoCompile names the program after `"Name"`, or `Compiled` and the start of
+  a hash of the function, so that two functions never have programs of the
+  same name. `"CacheDirectory"` and `GOLINK_CACHE` choose where the programs
+  are kept; `GoCompileClear[]` removes them. The tests keep theirs in a
+  temporary directory, removed at the end.
 - GoCompile with lists: vectors and matrices of numbers as arguments, values
   and results; `Part` (also negative, also assigned), `Length`, `Total`,
   `Dot`, `ConstantArray`, `Table`, elementwise arithmetic and listable
@@ -23,7 +32,9 @@
   panic in a goroutine becomes a `Failure`. `make bench-gocompile` compares
   the Mandelbrot set written in the Wolfram Language with Go written by hand
   and with `Compile`.
-- `make check` runs `lint-wl` on every version of `WL_ALL`.
+- `make check` runs `lint-wl` on every version of `WL_ALL`; `lint-wl` goes
+  through `tools/dev`, which reads the summary line, since with 12.1 the exit
+  code of wolframscript is always 0.
 - The analysis tools have fixed versions (staticcheck v0.8.2, govulncheck
   v1.11.0, gosec v2.31.0) instead of `@latest`.
 

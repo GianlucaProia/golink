@@ -282,9 +282,12 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad}
 (* GoCompile: the programs built with go build (against this repository, by
    GOLINK_MODULE) and called, compared with the Wolfram Language *)
 gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, wlModq, fs,
-   vec, wlVec, lin, wlLin, parts, wlParts, copies, sinv, pick, mand, wlMand, g1, g2},
+   vec, wlVec, lin, wlLin, parts, wlParts, copies, sinv, pick, mand, wlMand, g1, g2, a1, a2, cache},
   If[! AssociationQ[Quiet[RunProcess[{"go", "version"}]]],
    log["SKIP  GoCompile: go not found"]; Return[]];
+  (* the programs of the tests are kept in a temporary directory, removed at the end *)
+  cache = FileNameJoin[{$TemporaryDirectory, "golink_gocompile_tests"}];
+  SetEnvironment["GOLINK_CACHE" -> cache];
   {t1, f} = AbsoluteTiming[GoCompile[{{x, _Real}, {n, _Integer}},
      Module[{s = 0.}, Do[s += Sin[x i], {i, n}]; s], "Name" -> "SinSum", "Rebuild" -> True]];
   check["GoCompile builds and starts the program (" <> ms[t1] <> ")", Head[f] === GoCompiledFunction];
@@ -363,12 +366,24 @@ gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, w
   check["GoCompile: ParallelTable on goroutines, the Mandelbrot set as in the Wolfram Language (" <>
     ToString[same] <> " of 651 points)", same >= 645];
 
+  (* without a "Name": Compiled and the start of the hash, different for every function *)
+  a1 = GoCompile[{{x, _Real}}, x + 1];
+  a2 = GoCompile[{{x, _Real}}, x + 2];
+  check["GoCompile without a \"Name\": a different program name for every function",
+   Head[a1] === GoCompiledFunction && Head[a2] === GoCompiledFunction &&
+    StringMatchQ[a1["Name"], "Compiled" ~~ Repeated[HexadecimalCharacter, {6}]] && a1["Name"] =!= a2["Name"] &&
+    FileBaseName[a1["Executable"]] === a1["Name"] && StringStartsQ[a1["Executable"], cache] &&
+    a1[1.] == 2. && a2[1.] == 3.];
+
   check["GoCompile without Go fails with a message",
    Quiet[GoCompile[{{x, _Real}}, x + 1, "GoExecutable" -> "no-such-go", "Rebuild" -> True]] === $Failed];
 
-  fs = Select[{f, f2, esc, modq, vec, lin, parts, copies, sinv, pick, mand}, Head[#] === GoCompiledFunction &];
+  fs = Select[{f, f2, esc, modq, vec, lin, parts, copies, sinv, pick, mand, a1, a2}, Head[#] === GoCompiledFunction &];
   Scan[GoLinkStop, fs];
-  check["GoLinkStop stops the programs of GoCompile", GoLinks[] === {}]];
+  check["GoLinkStop stops the programs of GoCompile", GoLinks[] === {}];
+  Pause[0.5];
+  check["GoCompileClear removes the programs kept", GoCompileClear[] === cache && ! DirectoryQ[cache]];
+  SetEnvironment["GOLINK_CACHE" -> None]];
 
 gocompileTests[];
 gocompileRunTests[];

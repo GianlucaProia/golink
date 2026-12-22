@@ -114,8 +114,10 @@ quality:
 	$(GO) vet ./...
 	$(GO) run $(STATICCHECK) ./...
 
+# through tools/dev, which reads the summary line: with 12.1 the exit code of
+# wolframscript is always 0
 lint-wl:
-	$(WOLFRAMSCRIPT) -file tools/lint.wl $(LOCAL)
+	$(GO) run ./tools/dev lint-wl
 
 # after make test-wl, which installs the paclet
 bench-gocompile:

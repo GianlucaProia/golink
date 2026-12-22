@@ -45,16 +45,16 @@ GoLink provides:
 - **Pure Go, no dependencies**: no cgo, no Wolfram libraries, one static
   executable per platform.
 
-Status: version 0.8.1, tested with Mathematica 12.1.1 and Wolfram Engine 15.0 on
+Status: version 0.9.0, tested with Mathematica 12.1.1 and Wolfram Engine 15.0 on
 Windows 64-bit.
 Other versions and platforms are expected to work but have not been tested yet.
 
 ## Install
 
-1. Download `GoLink-0.8.1.paclet` from the
+1. Download `GoLink-0.9.0.paclet` from the
    [releases page](https://github.com/GianlucaProia/golink/releases) and install it once:
    ```wolfram
-   PacletInstall["path/to/GoLink-0.8.1.paclet"]
+   PacletInstall["path/to/GoLink-0.9.0.paclet"]
    ```
 2. Load it and try the bundled demo program:
    ```wolfram
@@ -310,14 +310,37 @@ arguments are evaluated. In a notebook every cell is read when it is
 evaluated, and there is no such problem.
 
 Inside `ParallelTable` only the variables of a `Module` inside it can change:
-the goroutines never write the same variable. `make bench-gocompile` compares
-this function with the one written in Go by hand in the demo and with
-`Compile`.
+the goroutines never write the same variable.
+
+`make bench-gocompile` measures this function on a 600 x 400 grid with 200
+iterations, on Windows with 4 cores. The times go from the call to the
+result in the Wolfram Language, transfer included; the results of all the
+methods are the same, point by point.
+
+| | 12.1 | 15.0 |
+|---|---|---|
+| GoCompile, `ParallelTable` (goroutines) | 35 ms | 28 ms |
+| GoCompile, `Table` (one core) | 92 ms | 84 ms |
+| `Compile` to C, `Listable`, parallel | 259 ms | (no C compiler) |
+| `Compile` (WVM), `Listable`, parallel | 1.1 s | 1.2 s |
+| `ParallelTable` not compiled, 4 subkernels | 2.1 s | 2.1 s |
+| `Table` not compiled | 3.6 s | 3.6 s |
+
+The functions not compiled are measured on 1/16 of the points and scaled; the
+4 subkernels take 5-7 s more to start, once per session. Most of the lead
+over `Compile` to C comes from the loop over the grid, which runs inside the
+Go program instead of one call per point; with little work per point and much
+data to transfer the difference is smaller.
 
 Go must be installed (`go` on the path, or the option `"GoExecutable"`).
-The build is kept in `$UserBaseDirectory/ApplicationData/GoLink/compiled`
-under a hash of the source, so the same function is built once (`"Rebuild"
--> True` builds it again). The program downloads the golink module of the
+Every function becomes a program of its own, named by the option `"Name"`
+(also the name of the Go function; without it, `Compiled` and the start of a
+hash of the function). The build is kept in
+`$UserBaseDirectory/ApplicationData/GoLink/compiled` (or the option
+`"CacheDirectory"`, or the environment variable `GOLINK_CACHE`) under a hash
+of the source, so the same function is built once (`"Rebuild" -> True`
+builds it again). `GoCompileClear[]` removes the programs kept, once their
+functions are stopped with `GoLinkStop`. The program downloads the golink module of the
 same version as the paclet, or uses a local copy given by the option
 `"GoLinkModule"` or the environment variable `GOLINK_MODULE`.
 `GoCompileSource` gives only the Go source, to keep or to build elsewhere:
@@ -491,7 +514,7 @@ Windows: `winget install Python.Python.3.12`).
    `paclet/GoLink/Kernel/GoLink.wl` and `CHANGELOG.md`; commit and push.
 2. Run `make quality`, `make test` and `make` (or test the CI artifact of that
    commit) and check that all tests pass.
-3. Tag the commit: `git tag v0.8.1` and `git push origin v0.8.1`. The Release
+3. Tag the commit: `git tag v0.9.0` and `git push origin v0.9.0`. The Release
    workflow runs the tests again and creates the GitHub release.
 4. Attach `GoLink-<version>.paclet` to the release.
 

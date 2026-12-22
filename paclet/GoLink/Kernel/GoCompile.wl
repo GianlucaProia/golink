@@ -695,21 +695,28 @@ forStmt[hs_List, h_, env_] := Module[{start, c, incr, body},
    "GoLinkModule" make the program use a local copy of the golink module, as
    in development; otherwise go downloads the version of this paclet. *)
 
-Options[GoCompile] = {"Name" -> "Compiled", "GoLinkModule" -> Automatic,
-   "GoExecutable" -> "go", "Rebuild" -> False, "Transport" -> Automatic};
+Options[GoCompile] = {"Name" -> Automatic, "GoLinkModule" -> Automatic,
+   "GoExecutable" -> "go", "Rebuild" -> False, "Transport" -> Automatic,
+   "CacheDirectory" -> Automatic};
 SetAttributes[GoCompile, HoldAll];
 
 GoCompile[params_, body_, opts : OptionsPattern[]] := Module[
-  {name, go, module, src, dir, exe, link},
+  {name, go, module, src, key, dir, exe, link},
   name = OptionValue[GoCompile, {opts}, "Name"];
   go = OptionValue[GoCompile, {opts}, "GoExecutable"];
   module = OptionValue[GoCompile, {opts}, "GoLinkModule"];
-  src = With[{nm = name}, GoCompileSource[params, body, "Name" -> nm]];
-  If[! StringQ[src], Return[$Failed]];
   If[module === Automatic, module = Environment["GOLINK_MODULE"]];
   If[! StringQ[module] || module === "", module = None];
-  dir = FileNameJoin[{$UserBaseDirectory, "ApplicationData", "GoLink", "compiled",
-     StringTake[Hash[{src, module, $GoLinkVersion, $SystemID}, "SHA256", "HexString"], 16]}];
+  (* without a "Name", Compiled and the start of the hash of the function, so
+     that two functions never have programs of the same name *)
+  If[name === Automatic,
+   src = GoCompileSource[params, body, "Name" -> "Compiled"];
+   If[! StringQ[src], Return[$Failed]];
+   name = "Compiled" <> StringTake[sourceKey[src, module], 6]];
+  src = With[{nm = name}, GoCompileSource[params, body, "Name" -> nm]];
+  If[! StringQ[src], Return[$Failed]];
+  key = sourceKey[src, module];
+  dir = FileNameJoin[{cacheDirectory[OptionValue[GoCompile, {opts}, "CacheDirectory"]], StringTake[key, 16]}];
   exe = FileNameJoin[{dir, name <> If[$OperatingSystem === "Windows", ".exe", ""]}];
   If[TrueQ[OptionValue[GoCompile, {opts}, "Rebuild"]] || ! FileExistsQ[exe],
    If[goBuild[go, dir, exe, src, module] =!= True, Return[$Failed]]];
@@ -718,6 +725,25 @@ GoCompile[params_, body_, opts : OptionsPattern[]] := Module[
   If[Head[link] =!= GoLinkObject, Return[$Failed]];
   GoCompiledFunction[<|"Name" -> name, "Arguments" -> argNames[Hold[params]],
     "Link" -> link, "Executable" -> exe, "Source" -> src|>]];
+
+(* the hash of a program: its source, the golink module it uses, the version
+   of GoLink and the system *)
+sourceKey[src_String, module_] := Hash[{src, module, $GoLinkVersion, $SystemID}, "SHA256", "HexString"];
+
+(* where the programs are kept: the option, else GOLINK_CACHE, else
+   $UserBaseDirectory/ApplicationData/GoLink/compiled *)
+cacheDirectory[dir_String] := dir;
+cacheDirectory[_] := With[{env = Environment["GOLINK_CACHE"]},
+   If[StringQ[env] && env =!= "", env,
+    FileNameJoin[{$UserBaseDirectory, "ApplicationData", "GoLink", "compiled"}]]];
+
+(* GoCompileClear[] removes the programs kept by GoCompile; the programs
+   still running cannot be removed on Windows: stop them first *)
+GoCompileClear[] := GoCompileClear[cacheDirectory[Automatic]];
+GoCompileClear[dir_String] := Which[
+   ! DirectoryQ[dir], dir,
+   Quiet[DeleteDirectory[dir, DeleteContents -> True]] === Null && ! DirectoryQ[dir], dir,
+   True, Message[GoCompileClear::busy, dir]; $Failed];
 
 argNames[h_Hold] := First[paramSpec[#]] & /@ heldArgs[h];
 

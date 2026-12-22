@@ -5,6 +5,7 @@
 //	go run ./tools/dev fmtcheck                      fail if a .go file is not gofmt-formatted
 //	go run ./tools/dev coverage <profile> <badge>    print the coverage and write its badge
 //	go run ./tools/dev test-wl <badge>               run the Wolfram Language tests, write their badge
+//	go run ./tools/dev lint-wl                       run tools/lint.wl, fail on findings that count
 //	go run ./tools/dev kernel <version> [dir]        print the path of an installed Wolfram kernel
 //	go run ./tools/dev clean                         remove build and test outputs
 package main
@@ -14,6 +15,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/format"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -42,6 +44,8 @@ func main() {
 			usage()
 		}
 		err = testWL(os.Args[2])
+	case "lint-wl":
+		err = lintWL()
 	case "kernel":
 		if len(os.Args) < 3 || len(os.Args) > 4 {
 			usage()
@@ -171,6 +175,36 @@ func coverage(profile, badge string) error {
 		color = "#fe7d37"
 	}
 	return writeBadge(badge, "coverage", fmt.Sprintf("%.0f%%", pct), color)
+}
+
+// lintWL runs tools/lint.wl with wolframscript and fails if its summary line
+// counts findings of a failing severity. The exit code of wolframscript is not
+// enough: with Mathematica 12.1 it is 0 even after Exit[1].
+func lintWL() error {
+	ws := strings.Trim(os.Getenv("WOLFRAMSCRIPT"), `"' `)
+	if ws == "" {
+		ws = "wolframscript"
+	}
+	args := []string{"-file", filepath.Join("tools", "lint.wl")}
+	if kernel := strings.Trim(os.Getenv("KERNEL"), `"' `); kernel != "" {
+		args = append(args, "-local", kernel)
+	}
+	var out bytes.Buffer
+	cmd := exec.Command(ws, args...)
+	cmd.Stdout = io.MultiWriter(os.Stdout, &out)
+	cmd.Stderr = os.Stderr
+	runErr := cmd.Run()
+	if _, ok := runErr.(*exec.Error); ok {
+		return fmt.Errorf("cannot run %s: %v (install it or set WOLFRAMSCRIPT to its path)", ws, runErr)
+	}
+	m := regexp.MustCompile(`(\d+) files, (\d+) findings, (\d+) of severity`).FindSubmatch(out.Bytes())
+	if m == nil {
+		return fmt.Errorf("the lint did not finish (wolframscript: %v)", runErr)
+	}
+	if bad, _ := strconv.Atoi(string(m[3])); bad > 0 {
+		return fmt.Errorf("lint: %d findings of a failing severity", bad)
+	}
+	return runErr
 }
 
 // testWL runs tools/build_and_test.wl with wolframscript (WOLFRAMSCRIPT
