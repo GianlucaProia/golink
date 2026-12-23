@@ -68,6 +68,16 @@ func SafeDivide(a, b float64) (float64, error) {
 	return a / b, nil
 }
 
+// Crash ends the program: a goroutine of its own panics just after the call
+// returns, as a bug outside the exported functions would. GoLink cannot turn
+// that panic into a Failure; GoLinkStop reports it, with the standard error.
+func Crash() {
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		panic("demo crash outside the call")
+	}()
+}
+
 // Panic panics: GoLink turns it into a Failure and the program keeps running.
 func Panic() string {
 	var m map[string]int
@@ -250,6 +260,8 @@ func main() {
 		golink.Args("a", "b"))
 	golink.Export("Panic", Panic,
 		golink.Doc("Panics on purpose: GoLink turns the panic into a Failure and the program keeps running."))
+	golink.Export("Crash", Crash,
+		golink.Doc("Ends the program on purpose, with a panic in a goroutine outside the call, which GoLink cannot recover: GoLinkStop then reports it with the standard error of the program."))
 	golink.Export("Mirror", Mirror,
 		golink.Doc("Returns any expression unchanged, after a round trip through Go."),
 		golink.Args("expr"))

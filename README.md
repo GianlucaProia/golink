@@ -45,16 +45,16 @@ GoLink provides:
 - **Pure Go, no dependencies**: no cgo, no Wolfram libraries, one static
   executable per platform.
 
-Status: version 0.9.0, tested with Mathematica 12.1.1 and Wolfram Engine 15.0 on
+Status: version 0.9.1, tested with Mathematica 12.1.1 and Wolfram Engine 15.0 on
 Windows 64-bit.
 Other versions and platforms are expected to work but have not been tested yet.
 
 ## Install
 
-1. Download `GoLink-0.9.0.paclet` from the
+1. Download `GoLink-0.9.1.paclet` from the
    [releases page](https://github.com/GianlucaProia/golink/releases) and install it once:
    ```wolfram
-   PacletInstall["path/to/GoLink-0.9.0.paclet"]
+   PacletInstall["path/to/GoLink-0.9.1.paclet"]
    ```
 2. Load it and try the bundled demo program:
    ```wolfram
@@ -262,6 +262,22 @@ and streams, waiting log records, log and print level, transport, and for each
 function called so far the number of calls, errors and panics and the total,
 mean and longest time in Go, as a Dataset.
 
+`GoLinkStop[link]` ends the program and says how it ended:
+
+```wolfram
+GoLinkStop[link]
+(* <|"Program" -> "golink-demo.exe", "Transport" -> "TCP", "Port" -> 52110,
+     "StreamsClosed" -> 0, "Ending" -> "Quit", "ExitCode" -> 0, "SymbolsRemoved" -> 17|> *)
+```
+
+If the program had already ended by itself (a panic in a goroutine outside the
+calls, which GoLink cannot turn into a `Failure`, a fatal error of the Go
+runtime, `os.Exit`), did not end after the quit request and was killed, or
+quit with an error, `GoLinkStop` still cleans up, gives a message and returns
+a `Failure` with the exit code and the last lines of the standard error of the
+program, which are also printed. A link already stopped gives
+`GoLinkStop::notlinked`. `GoLinkStop[All]` stops every link.
+
 ## GoCompile (experimental)
 
 `GoCompile` translates a typed Wolfram Language function into Go, builds it
@@ -432,6 +448,7 @@ concurrency and live data straightforward.
 | `tools/builddemo/` | cross-compiles the demo for all platforms |
 | `tools/golden.wl` | generates the WXF reference data used by the Go tests |
 | `tools/make_notebook.py` | generates the Getting Started notebook |
+| `CHANGELOG.md`, `ROADMAP.md` | what each release added; what may come next |
 
 ```
 go test ./...                                    # Go tests (including byte-exact WXF checks)
@@ -514,7 +531,7 @@ Windows: `winget install Python.Python.3.12`).
    `paclet/GoLink/Kernel/GoLink.wl` and `CHANGELOG.md`; commit and push.
 2. Run `make quality`, `make test` and `make` (or test the CI artifact of that
    commit) and check that all tests pass.
-3. Tag the commit: `git tag v0.9.0` and `git push origin v0.9.0`. The Release
+3. Tag the commit: `git tag v0.9.1` and `git push origin v0.9.1`. The Release
    workflow runs the tests again and creates the GitHub release.
 4. Attach `GoLink-<version>.paclet` to the release.
 

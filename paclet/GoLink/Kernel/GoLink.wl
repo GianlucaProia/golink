@@ -10,7 +10,12 @@ $GoLinkVersion::usage = "$GoLinkVersion is the version of the GoLink paclet.";
 GoLinkStart::usage = "GoLinkStart[\"program\"] starts a Go program built with golink, defines a Wolfram Language symbol for each exported function and returns a GoLinkObject. Options: \"Transport\" (\"TCP\" or \"ZMQ\"; Automatic, the default, is \"ZMQ\" from version 15 and \"TCP\" before), \"Context\", \"DefineSymbols\", \"LogFile\" (internal log of GoLink in a file), \"LogLevel\" (minimum level of golink.Log: \"Debug\", \"Info\" (default), \"Warn\" or \"Error\") and \"PrintLog\" (what to print under the evaluating cell: True (default) prints the output of the program and the Warn and Error records, a level such as \"Info\" or \"Debug\" prints the records from that level up, False prints nothing).";
 GoCall::usage = "GoCall[link, \"Function\", arg1, arg2, ...] calls an exported Go function. A final argument TimeConstraint -> t limits the call to t seconds; a final \"Timing\" -> True gives <|\"Result\" -> ..., \"GoTime\" -> ..., \"TotalTime\" -> ...|>, the time the function ran in Go and the time of the whole call (the difference is the cost of the link). Both also work with the symbols of the functions. An error of the Go function gives a Failure; if the function panicked, the Failure has the key \"Stack\": the Go functions from the panic to the exported function, with file and line.";
 GoFunctions::usage = "GoFunctions[link] lists the exported Go functions with their description, argument names and types, and result types.";
-GoLinkStop::usage = "GoLinkStop[link] closes the link, ends the Go program and removes the symbols it defined.";
+GoLinkStop::usage = "GoLinkStop[link] closes the link, ends the Go program and removes the symbols it defined. It returns an Association that says how the program ended, or a Failure, with a message, if it had already ended, did not quit or ended with an error. GoLinkStop[All] stops every link.";
+GoLinkStop::notlinked = "`1` is not an active link: it was already stopped.";
+GoLinkStop::ended = "The Go program `1` had already ended by itself, with exit code `2`: see the standard error printed below, if any.";
+GoLinkStop::noquit = "The Go program `1` ended without answering the quit request, with exit code `2`.";
+GoLinkStop::killed = "The Go program `1` did not end within the time given after the quit request and was killed.";
+GoLinkStop::exitcode = "The Go program `1` quit with exit code `2`.";
 GoLinkObject::usage = "GoLinkObject[...] represents a running, linked Go program.";
 GoLinks::usage = "GoLinks[] returns the active Go links.";
 GoLinkGettingStarted::usage = "GoLinkGettingStarted[] opens the Getting Started notebook of GoLink.";
@@ -47,7 +52,7 @@ GoLinkDemoExecutable::nodemo = "No demo program for this platform (`1`).";
 
 Begin["`Private`"];
 
-$GoLinkVersion = "0.9.0";
+$GoLinkVersion = "0.9.1";
 $packageDirectory = DirectoryName[$InputFileName];
 
 $links = <||>;       (* link key -> GoLinkObject *)
@@ -486,23 +491,89 @@ GoLinkLogLevel[link_GoLinkObject, level_String : ""] := Module[{resp},
    TrueQ[resp["ok"]], resp["result"],
    True, Failure["GoError", <|"MessageTemplate" -> "`1`", "MessageParameters" -> {resp["error"]}|>]]];
 
-GoLinkStop[link : GoLinkObject[a_]] := (
-  Quiet[request[link, <|"op" -> "quit"|>, 2]];
-  Scan[If[StringStartsQ[#, a["Key"] <> "/"] && MemberQ[{"Running", "Stopping"}, $streams[#]["Status"]],
-     setStream[#, "Status", "Closed"]] &, Keys[$streams]];
-  If[Select[Keys[$streams], activeQ] === {}, stopPolling[]];
+(* GoLinkStop asks the program to quit, waits for it to end (killing it after
+   $stopWait seconds), closes the link and removes its symbols. It returns what
+   happened: an Association when the program quit on request with exit code 0,
+   otherwise a Failure with a message, also when the program had already ended
+   by itself (a panic outside the calls, a fatal error, os.Exit). The Go runtime
+   writes those errors on the real standard error of the process, which the
+   kernel reads at the end: its last lines go in the Failure and are printed. *)
+$stopWait = 2;          (* seconds given to the program to end after the quit request *)
+$stderrLines = 20;      (* last lines of the standard error kept in the Failure *)
+
+GoLinkStop[link : GoLinkObject[a_]] := Module[
+  {proc = a["Process"], prog = FileNameTake[a["Executable"]], running, resp, ending, code, err, info},
+  If[! KeyExistsQ[$links, a["Key"]],
+   Message[GoLinkStop::notlinked, prog];
+   Return[Failure["GoLinkNotActive", <|"MessageTemplate" -> GoLinkStop::notlinked, "MessageParameters" -> {prog}|>]]];
+  running = processRunningQ[proc];
+  resp = If[running, Quiet[request[link, <|"op" -> "quit"|>, $stopWait]], None];
+  info = <|"Program" -> prog, "Transport" -> a["Transport"], "Port" -> a["Port"],
+    "StreamsClosed" -> closeStreams[a["Key"]]|>;
   Quiet[Close[a["Socket"]]];
-  Pause[0.1];
-  Quiet[KillProcess[a["Process"]]];
-  If[StringQ[a["Context"]],
-   $ContextPath = DeleteCases[$ContextPath, a["Context"]];
-   Quiet[Remove[Evaluate[a["Context"] <> "*"]]]];
+  ending = Which[
+    ! running, "Ended",
+    waitExit[proc, $stopWait], If[AssociationQ[resp] && TrueQ[resp["ok"]], "Quit", "Ended"],
+    True, Quiet[KillProcess[proc]]; "Killed"];
+  code = exitCode[proc];
+  err = If[ending === "Killed", {}, stderrLines[proc]];
+  info = Join[info, <|"Ending" -> ending, "ExitCode" -> code, "SymbolsRemoved" -> removeSymbols[a]|>];
   KeyDropFrom[$links, a["Key"]];
   KeyDropFrom[$nextId, a["Key"]];
   KeyDropFrom[$buffer, a["Key"]];
   KeyDropFrom[$fastWrite, a["Key"]];
   KeyDropFrom[$logs, a["Key"]];
-  Null);
+  KeyDropFrom[$printLevel, a["Key"]];
+  If[ending === "Quit" && MemberQ[{0, Missing["NotAvailable"]}, code],
+   info,
+   stopFailure[ending, running, Append[info, "Stderr" -> err]]]
+  ];
+
+GoLinkStop[All] := GoLinkStop /@ GoLinks[];
+
+stopFailure[ending_, running_, info_] := Module[{tag, msg},
+  {tag, msg} = Which[
+    ending === "Killed", {"GoLinkKilled", GoLinkStop::killed},
+    ! running, {"GoLinkEnded", GoLinkStop::ended},
+    ending === "Ended", {"GoLinkNoQuit", GoLinkStop::noquit},
+    True, {"GoLinkExitCode", GoLinkStop::exitcode}];
+  Message[msg, info["Program"], info["ExitCode"]];
+  If[info["Stderr"] =!= {},
+   Print[Style["Standard error of " <> info["Program"] <> ", last lines:", Darker[Orange]]];
+   Scan[Print[Style[#, Darker[Orange]]] &, info["Stderr"]]];
+  Failure[tag, Join[
+    <|"MessageTemplate" -> msg, "MessageParameters" -> {info["Program"], info["ExitCode"]}|>, info]]];
+
+processRunningQ[proc_] := Quiet[ProcessStatus[proc]] === "Running";
+
+waitExit[proc_, limit_] := Module[{t0 = AbsoluteTime[]},
+  While[processRunningQ[proc] && AbsoluteTime[] - t0 < limit, Pause[0.02]];
+  ! processRunningQ[proc]];
+
+exitCode[proc_] := Module[{c = None},
+  Do[c = Quiet[ProcessInformation[proc, "ExitCode"]]; If[IntegerQ[c], Break[]]; Pause[0.02], {10}];
+  If[IntegerQ[c], c, Missing["NotAvailable"]]];
+
+(* the last lines on the standard error of a program that has ended *)
+stderrLines[proc_] := Module[{s = Quiet[ReadString[ProcessConnection[proc, "StandardError"], EndOfBuffer]]},
+  If[! StringQ[s], Return[{}]];
+  Take[#, -Min[$stderrLines, Length[#]]] &[
+   Select[StringTrim[StringSplit[s, "\n"], "\r"], StringTrim[#] =!= "" &]]];
+
+(* closes the streams of the link that are still open; gives how many *)
+closeStreams[key_] := Module[{open = Select[Keys[$streams],
+     StringStartsQ[#, key <> "/"] && MemberQ[{"Running", "Stopping"}, $streams[#]["Status"]] &]},
+  Scan[setStream[#, "Status", "Closed"] &, open];
+  If[Select[Keys[$streams], activeQ] === {}, stopPolling[]];
+  Length[open]];
+
+(* removes the context of the link's symbols; gives how many symbols *)
+removeSymbols[a_] := If[StringQ[a["Context"]],
+  With[{n = Length[Names[a["Context"] <> "*"]]},
+   $ContextPath = DeleteCases[$ContextPath, a["Context"]];
+   Quiet[Remove[Evaluate[a["Context"] <> "*"]]];
+   n],
+  0];
 
 Format[GoLinkObject[a_Association]] :=
   "GoLinkObject[" <> FileNameTake[a["Executable"]] <> ", " <> a["Transport"] <>

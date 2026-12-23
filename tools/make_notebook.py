@@ -398,8 +398,13 @@ func main() {
  ('Input', 'GoCompileClear[]'),
 
  ("Section", "Closing"),
- ("Text", "GoLinkStop closes the program and removes its symbols. Quitting the kernel closes it too."),
+ ("Text", "GoLinkStop closes the program, removes its symbols and says how the program ended. Quitting the kernel closes it too."),
  ("Input", "GoLinkStop[link]"),
+ ("Text", "If the program has already ended by itself, for example because a goroutine panicked outside a call (GoLink can turn into a Failure only the panics inside a call), GoLinkStop says so with a message, prints the last lines of the standard error of the program and returns a Failure. Crash, in the demo, ends the program in that way:"),
+ ("Input", 'link3 = GoLinkStart[GoLinkDemoExecutable[], "DefineSymbols" -> False];\nGoCall[link3, "Crash"];\nPause[1];\nGoLinkStop[link3]'),
+ ("Text", "Stopping a link twice gives a message; GoLinkStop[All] stops every link still running:"),
+ ("Input", "GoLinkStop[link3]"),
+ ("Input", "GoLinkStop[All]"),
 ]
 
 def esc(t):

@@ -48,7 +48,7 @@ With[{link = GoLinkStart[exe, "DefineSymbols" -> False], want = If[$VersionNumbe
    Head[link] === GoLinkObject && link[[1]]["Transport"] === want];
   Quiet[GoLinkStop[link]]];
 
-runTests[transport_] := Module[{link, x, t, s, d, n, st, samples, big},
+runTests[transport_] := Module[{link, x, t, s, d, n, st, samples, big, r},
   log["\n===== " <> transport <> " ====="];
   (* symbols named like Go functions in Global`: an empty one, as left by an
      evaluation before GoLinkStart, and one with a definition of the user *)
@@ -66,7 +66,7 @@ runTests[transport_] := Module[{link, x, t, s, d, n, st, samples, big},
   Remove["Global`Matrix"];
 
   (* calls and conversions *)
-  check["GoFunctions lists 16 functions", Length[Normal[GoFunctions[link]]] == 16];
+  check["GoFunctions lists 17 functions", Length[Normal[GoFunctions[link]]] == 17];
   check["no demo function has the name of a built-in",
    Select[Normal[GoFunctions[link]][[All, "Name"]], Names["System`" <> #] =!= {} &] === {}];
   check["Add[2, 3]", call["Add[2, 3]"] === 5.];
@@ -206,12 +206,41 @@ runTests[transport_] := Module[{link, x, t, s, d, n, st, samples, big},
      writes of 15.0 before GoLink 0.7.1 *)
   check["8 MB round trip identical, under 20 s (" <> ms[t] <> ")", x === big && t < 20];
 
-  GoLinkStop[link];
+  r = GoLinkStop[link];
   check["GoLinkStop removes the symbols", Names["GolinkDemo`*"] === {}];
+  check["GoLinkStop reports a clean quit",
+   AssociationQ[r] && r["Ending"] === "Quit" && MemberQ[{0, Missing["NotAvailable"]}, r["ExitCode"]] &&
+    r["SymbolsRemoved"] > 0 && r["Transport"] === transport];
+  check["GoLinkStop of a stopped link gives a message and a Failure",
+   Quiet[Check[GoLinkStop[link], "message", GoLinkStop::notlinked], GoLinkStop::notlinked] === "message" &&
+    MatchQ[Quiet[GoLinkStop[link], GoLinkStop::notlinked], Failure["GoLinkNotActive", _]]];
   ];
 
 runTests["TCP"];
 runTests["ZMQ"];
+
+(* a program that ends by itself: GoLinkStop reports it, with the standard error *)
+Module[{link = GoLinkStart[exe, "DefineSymbols" -> False], r, printed},
+  GoCall[link, "Crash"];
+  Pause[1];
+  {r, printed} = Reap[Block[{Print = Sow[{##}] &}, Quiet[GoLinkStop[link], GoLinkStop::ended]]];
+  check["GoLinkStop of a crashed program gives a Failure with the panic",
+   FailureQ[r] && r[[1]] === "GoLinkEnded" && r[[2]]["Ending"] === "Ended" &&
+    r[[2]]["ExitCode"] === 2 && AnyTrue[r[[2]]["Stderr"], StringContainsQ[#, "demo crash"] &]];
+  check["GoLinkStop prints the standard error of a crashed program",
+   AnyTrue[Flatten[printed], ! FreeQ[#, str_String /; StringContainsQ[str, "demo crash"]] &]];
+  check["GoLinkStop cleans up a crashed program", GoLinks[] === {}];
+  ];
+
+(* a program killed from outside: the same report, without the quit request *)
+Module[{link = GoLinkStart[exe, "DefineSymbols" -> False], r},
+  KillProcess[link[[1]]["Process"]];
+  Pause[0.3];
+  r = Quiet[GoLinkStop[link], GoLinkStop::ended];
+  check["GoLinkStop of a killed program gives a Failure", FailureQ[r] && r[[1]] === "GoLinkEnded"];
+  ];
+
+check["GoLinkStop[All] with no links gives {}", GoLinkStop[All] === {}];
 
 (* GoCompile: typed Wolfram Language functions translated into Go source.
    The source is checked with gofmt -e (Go syntax) when Go is installed. *)

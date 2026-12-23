@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.1 — 2026-12
+
+- `GoLinkStop` says how the program ended: an Association (program,
+  transport, port, `"Ending" -> "Quit"`, exit code, streams closed, symbols
+  removed) when it quit on request, otherwise a message and a `Failure` with
+  the exit code and the last lines of the standard error of the program, also
+  printed: when it had already ended by itself (a panic outside the calls, a
+  fatal error, `os.Exit`), ended without answering, or was killed after 2 s.
+  A link already stopped gives `GoLinkStop::notlinked` instead of being
+  stopped again. `GoLinkStop[All]` stops every link.
+- Demo: `Crash` ends the program with a panic outside the call, to see what
+  `GoLinkStop` reports.
+
 ## 0.9.0 — 2026-12
 
 GoCompile: typed Wolfram Language functions compiled into Go, with
