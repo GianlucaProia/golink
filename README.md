@@ -299,10 +299,27 @@ and Booleans, and vectors and matrices of numbers (`{v, _Real, 1}`,
 `Min`, `Max`, `Floor`, `Round`, `Boole`; `Part` (from 1, negative from the
 end), `Length`, `Total`, `Dot`, `ConstantArray`, `Table`; `Module` (every
 variable with an initial value, which gives its type), `If`, `Do`, `While`,
-`For` and assignments, also to parts (`v[[i]] = x`). Anything else, such as
+`For` and assignments, also to parts (`v[[i]] = x`); random numbers
+(`RandomReal`, `RandomInteger`, `RandomVariate` with `NormalDistribution` and
+`UniformDistribution`, `SeedRandom`). Anything else, such as
 `Integrate`, fails with a message: no Go code is better than wrong Go code.
 Integers are 64-bit, as in Go: there are no big integers. A part that does
 not exist gives a `Failure`, as other panics in Go.
+
+Random numbers come from a generator of the call (PCG, from `math/rand/v2`):
+random as in the Wolfram Language, but not the same numbers. In
+`ParallelTable` every element has a generator of its own, drawn before the
+goroutines start, so they never share one; after `SeedRandom[s]` the results
+are the same at every call and on any number of cores. A Monte Carlo
+estimate of Pi:
+
+```wolfram
+piEstimate = GoCompile[{{n, _Integer}},
+  4. Total[ParallelTable[
+      Module[{c = 0}, Do[If[RandomReal[]^2 + RandomReal[]^2 <= 1, c++], {n}]; c],
+      {16}]]/(16 n)];
+piEstimate[10^6]   (* 3.1414... *)
+```
 
 The loops (`Do`, `While`, `For`, `Table`, `ParallelTable`) check at every
 iteration whether the call was cancelled: Abort Evaluation, `TimeConstrained`
@@ -315,7 +332,8 @@ What Go does not have, or does differently, the generated code takes from the
 package `gocompile` of the golink module, imported as `gc`: `gc.Ix` for `Part`
 (from 1, negative from the end), `gc.ModInt` and `gc.QuotInt` with the signs of
 the Wolfram Language, arithmetic on vectors, `gc.Dot`, `gc.ConstV`, copies of
-lists, `gc.ParallelFor` for `ParallelTable`, and `gc.Stop` for interruptions. The package has its own Go
+lists, `gc.ParallelFor` for `ParallelTable`, `gc.Stop` for interruptions and
+`gc.Rand` for random numbers. The package has its own Go
 tests; it is not meant to be used by hand, and can change between versions.
 
 `ParallelTable` computes the elements of its first iterator on one goroutine

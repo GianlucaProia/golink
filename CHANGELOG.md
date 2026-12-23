@@ -2,6 +2,14 @@
 
 ## 0.10.0 — unreleased
 
+- GoCompile: random numbers. `RandomReal`, `RandomInteger` and
+  `RandomVariate` with `NormalDistribution` and `UniformDistribution`, with
+  ranges and dimensions as in the Wolfram Language, and `SeedRandom`. Every
+  call has a generator of its own (`gc.Rand`, a PCG of `math/rand/v2`), and in
+  `ParallelTable` every element too, so goroutines never share one and after
+  `SeedRandom` the results do not depend on the number of cores. The numbers
+  are not those of the Wolfram Language. A random value that the Go code would
+  use twice (`x^2` as `x * x`, the middle of `a < b < c`) is drawn once.
 - GoCompile: an interrupted call stops in Go too. Abort Evaluation,
   `TimeConstrained` and `TimeConstraint` used to stop only the wait in the
   Wolfram Language, while the loop went on in Go until the end. Now every

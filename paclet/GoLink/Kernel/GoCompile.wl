@@ -59,7 +59,7 @@ $goReserved = {"break", "case", "chan", "const", "continue", "default", "defer",
    "interface", "map", "package", "range", "return", "select", "struct",
    "switch", "type", "var", "math", "golink", "main", "float64", "int64",
    "bool", "min", "max", "len", "cap", "make", "append", "copy", "new", "clear",
-   "true", "false", "nil", "gc", "context", "ctx", "stop", "err", "result"};
+   "true", "false", "nil", "gc", "context", "ctx", "stop", "err", "result", "rng"};
 
 (* a new Go identifier from a Wolfram Language name, unique in the program *)
 newName[base_String] := Module[{b, n = 1, name},
@@ -112,6 +112,8 @@ goProgram[params_Hold, body_Hold, name_String] := Module[{env = <||>, sig = {}, 
   If[v["Type"] === "Null",
    gcFail[holdForm[body], "the function must end with a value: a number, a Boolean or a list"]];
   lines = Join[v["Pre"], {"return " <> v["Code"]}];
+  (* random numbers: one generator per call, seeded at random *)
+  If[usesRandQ[lines], lines = Prepend[lines, "rng := gc.NewRand()"]];
   lines = If[AnyTrue[Flatten[lines], StringContainsQ[#, $gcCheck] &],
     (* loops: the function takes the context of the call and stops when it is cancelled *)
     Flatten[{
@@ -315,6 +317,8 @@ valCall[name_String, h_, env_] := Module[{hs = heldArgs[h], vs, n},
    "ConstantArray", constantArrayValue[hs, h, env],
    "Table", tableValue[hs, h, env, False],
    "ParallelTable", tableValue[hs, h, env, True],
+   "RandomReal" | "RandomInteger" | "RandomVariate", randomValue[name, hs, h, env],
+   "SeedRandom", gcFail[holdForm[h], "SeedRandom has no value: use it before the random numbers, as in SeedRandom[s]; RandomReal[1, n]"],
    "Do" | "While" | "For" | "Increment" | "PreIncrement" | "Decrement" | "PreDecrement" | "Break" | "Continue",
    gcFail[holdForm[h], name <> " has no value: end with the result, as in Module[{s = 0.}, Do[...]; s]"],
    _, gcFail[holdForm[h], name <> " is not supported by GoCompile"]]];
@@ -456,7 +460,7 @@ power[{hb_, he_}, h_, env_] := Module[{b, e},
   If[hb === Hold[E],
    e = val[he, env]; requireNumeric[{e}, h];
    Return[res[e["Pre"], "math.Exp(" <> toReal[e] <> ")", "Real"]]];
-  b = val[hb, env];
+  b = once[val[hb, env]];
   requireNumeric[{b}, h];
   Which[
    he === Hold[2], res[b["Pre"], "(" <> b["Code"] <> " * " <> b["Code"] <> ")", b["Type"]],
@@ -468,7 +472,7 @@ power[{hb_, he_}, h_, env_] := Module[{b, e},
    res[Join[b["Pre"], e["Pre"]], "math.Pow(" <> toReal[b] <> ", " <> toReal[e] <> ")", "Real"]]];
 
 (* a < b < c is a < b && b < c *)
-compare[name_String, hs_List, h_, env_] := Module[{vs = vals[hs, env], op, pairs},
+compare[name_String, hs_List, h_, env_] := Module[{vs = once /@ vals[hs, env], op, pairs},
   If[Length[vs] < 2, gcFail[holdForm[h], name <> " needs two arguments or more"]];
   op = name /. {"Less" -> " < ", "LessEqual" -> " <= ", "Greater" -> " > ",
      "GreaterEqual" -> " >= ", "Equal" -> " == ", "Unequal" -> " != "};
@@ -524,6 +528,64 @@ moduleValue[hs_List, h_, env_] := Module[{pre, inner, body, v},
   res[Join[pre, v["Pre"]], v["Code"], v["Type"]]];
 
 (* ---------------------------------------------------------------------- *)
+(* random numbers: the generator rng of the call (gc.Rand), declared at the
+   start of the function when it is used. Separate definitions, not rules
+   inside randomValue: see iterSpec. *)
+
+(* a value whose code appears twice in the Go code (x^2 as x * x, the middle
+   of a < b < c) is first put in a variable if it draws random numbers, so
+   that it is drawn once *)
+once[v_] := If[identifierQ[v["Code"]] || ! usesRandQ[{v["Code"]}], v,
+   With[{tmp = newName["r"]},
+    res[Append[v["Pre"], "var " <> tmp <> " " <> goType[v["Type"]] <> " = " <> v["Code"]], tmp, v["Type"]]]];
+
+usesRandQ[lines_List] := AnyTrue[Flatten[lines], StringContainsQ[#, RegularExpression["\\brng\\."]] &];
+
+(* the range of RandomReal and RandomInteger: {a, b}, or b for {0, b} *)
+randomRange[Hold[{gcA_, gcB_}], env_] := vals[{Hold[gcA], Hold[gcB]}, env];
+randomRange[Hold[gcB_], env_] := {res[{}, "0", "Integer"], val[Hold[gcB], env]};
+(* the dimensions: n, {n} or {n, m} *)
+randomDims[Hold[{gcN_, gcM_}], env_] := vals[{Hold[gcN], Hold[gcM]}, env];
+randomDims[Hold[{gcN_}], env_] := vals[{Hold[gcN]}, env];
+randomDims[Hold[gcN_], env_] := {val[Hold[gcN], env]};
+(* the distribution of RandomVariate: {method of gc.Rand, its two parameters} *)
+randomDist[Hold[NormalDistribution[]], _] := {"Normal", res[{}, "0.0", "Real"], res[{}, "1.0", "Real"]};
+randomDist[Hold[NormalDistribution[gcM_, gcS_]], env_] := Prepend[vals[{Hold[gcM], Hold[gcS]}, env], "Normal"];
+randomDist[Hold[UniformDistribution[]], _] := {"Real", res[{}, "0.0", "Real"], res[{}, "1.0", "Real"]};
+randomDist[Hold[UniformDistribution[{gcA_, gcB_}]], env_] := Prepend[vals[{Hold[gcA], Hold[gcB]}, env], "Real"];
+randomDist[h_, _] := gcFail[holdForm[h], "RandomVariate supports NormalDistribution[m, s] and UniformDistribution[{a, b}]"];
+
+(* RandomReal[], RandomReal[{a, b}], RandomReal[b], with n or {n, m} after;
+   the same for RandomInteger (default {0, 1}); RandomVariate[dist, ...] *)
+randomValue[name_String, hs_List, h_, env_] := Module[{kind, range, dims, t, d},
+  If[Length[hs] > 2, gcFail[holdForm[h], name <> "[range] or " <> name <> "[range, n] or " <> name <> "[range, {n, m}]"]];
+  {kind, range} = Switch[name,
+    "RandomReal", {"Real", If[hs === {}, {res[{}, "0.0", "Real"], res[{}, "1.0", "Real"]}, randomRange[hs[[1]], env]]},
+    "RandomInteger", {"Integer", If[hs === {}, {res[{}, "0", "Integer"], res[{}, "1", "Integer"]}, randomRange[hs[[1]], env]]},
+    "RandomVariate", (
+     If[hs === {}, gcFail[holdForm[h], "RandomVariate[dist] or RandomVariate[dist, n]"]];
+     d = randomDist[hs[[1]], env];
+     {First[d], Rest[d]})];
+  requireNumeric[range, h];
+  t = If[kind === "Integer", "Integer", "Real"];
+  If[t === "Integer" && ! AllTrue[range, #["Type"] === "Integer" &],
+   gcFail[holdForm[h], "the range of RandomInteger must be integers (for reals use RandomReal)"]];
+  dims = If[Length[hs] == 2, randomDims[hs[[2]], env], {}];
+  If[! AllTrue[dims, #["Type"] === "Integer" &], gcFail[holdForm[h], "the dimensions must be integers: n or {n, m}"]];
+  res[pres[Join[range, dims]],
+   "rng." <> kind <> {"", "V", "M"}[[Length[dims] + 1]] <> "(" <>
+    StringRiffle[Join[convert[#, t, h] & /@ range, #["Code"] & /@ dims], ", "] <> ")",
+   {t, listOf[t], listOf[listOf[t]]}[[Length[dims] + 1]]]];
+
+(* SeedRandom[s]: the same numbers for the same s; SeedRandom[]: a new seed *)
+seedStmt[hs_List, h_, env_] := Switch[Length[hs],
+   0, {"rng.Reseed()"},
+   1, With[{sv = val[hs[[1]], env]},
+    If[sv["Type"] =!= "Integer", gcFail[holdForm[h], "the seed of SeedRandom must be an integer"]];
+    Join[sv["Pre"], {"rng.Seed(" <> sv["Code"] <> ")"}]],
+   _, gcFail[holdForm[h], "SeedRandom[s] or SeedRandom[]"]];
+
+(* ---------------------------------------------------------------------- *)
 (* statements: stmt[Hold[expr], env] -> list of Go lines; the value is dropped *)
 
 stmt[h : Hold[f_Symbol[___]], env_] /; Context[Unevaluated[f]] === "System`" :=
@@ -545,6 +607,7 @@ stmtCall[name_String, h_, env_] := Module[{hs = heldArgs[h]},
    "For", forStmt[hs, h, env],
    "Break", {"break"},
    "Continue", {"continue"},
+   "SeedRandom", seedStmt[hs, h, env],
    "Module", Module[{pre, inner, body},
     {pre, inner, body} = moduleScope[hs, h, env];
     Join[{"{"}, indent[Join[pre, stmt[body, inner]]], {"}"}]],
@@ -636,7 +699,7 @@ tableValue[hs_List, h_, env_, parallel_] := (
 readOnly[env_] := Map[Append[#, "ReadOnly" -> True] &, env];
 
 tableLoop[body_, {spec_, rest___}, h_, env_, parallel_] := Module[
-  {it, vs, t, go, inner, elem, rt, r, endv, from, step, len, k},
+  {it, vs, t, go, inner, elem, rt, r, endv, from, step, len, k, fork},
   it = iterSpec[spec];
   vs = vals[it[[2 ;; 4]], env];
   requireNumeric[vs, h];
@@ -661,10 +724,13 @@ tableLoop[body_, {spec_, rest___}, h_, env_, parallel_] := Module[
       indent[Join[{$gcCheck}, elem["Pre"], {r <> " = append(" <> r <> ", " <> elem["Code"] <> ")"}]],
       {"}"}],
      r, rt]]];
-  (* parallel: the length is known before, every iteration writes its element *)
+  (* parallel: the length is known before, every iteration writes its element.
+     With random numbers every element has a generator of its own, from seeds
+     drawn before the goroutines start (see Fork in package gocompile) *)
   {from, step, len, k} = newName /@ {go <> "From", go <> "Step", r <> "Len", "k"};
+  fork = If[usesRandQ[Join[elem["Pre"], {elem["Code"]}]], newName["rngFork"], None];
   res[
-   Join[pres[vs], {
+   Join[pres[vs], If[fork === None, {}, {"var " <> fork <> " = rng.Fork()"}], {
      "var " <> from <> " int64 = " <> vs[[1, "Code"]],
      "var " <> step <> " int64 = " <> vs[[3, "Code"]],
      "var " <> len <> " int64 = (" <> vs[[2, "Code"]] <> " - " <> from <> ")/" <> step <> " + 1",
@@ -672,8 +738,9 @@ tableLoop[body_, {spec_, rest___}, h_, env_, parallel_] := Module[
      "\t" <> len <> " = 0",
      "}",
      "var " <> r <> " = make(" <> goType[rt] <> ", " <> len <> ")",
-     "gc.ParallelFor(" <> len <> ", func(" <> k <> " int64) {",
-     "\t" <> go <> " := " <> from <> " + " <> k <> "*" <> step,
+     "gc.ParallelFor(" <> len <> ", func(" <> k <> " int64) {"},
+    If[fork === None, {}, {"\trng := " <> fork <> ".Element(" <> k <> ")"}],
+    {"\t" <> go <> " := " <> from <> " + " <> k <> "*" <> step,
      "\t_ = " <> go,
      "\t" <> $gcCheck},
     indent[Join[elem["Pre"], {r <> "[" <> k <> "] = " <> elem["Code"]}]],

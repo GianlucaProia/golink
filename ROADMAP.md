@@ -15,7 +15,7 @@ numerical models). Effort: *low* is a rule in the translator of GoCompile,
    by the generated programs instead of being appended to every source.
 2. Done: interruption of long loops in compiled functions: `Abort` and
    `TimeConstrained` stop the loop in Go too, through the context of the call.
-3. Random numbers in GoCompile (section 1 below).
+3. Done: random numbers in GoCompile (section 1 below).
 4. Reductions on lists: `Max`/`Min` of a vector, `Mean`, `Norm`, `Range`,
    `Accumulate` (section 2).
 5. Arithmetic on matrices and `Transpose` (section 3).
@@ -26,7 +26,7 @@ With these, a parallel Monte Carlo simulation is a natural example.
 
 ## GoCompile: functions of the Wolfram Language
 
-### 1. Random numbers
+### 1. Random numbers (done in 0.10.0, with `UniformDistribution` too)
 
 | Function | Utility | Effort | Notes |
 |---|---|---|---|

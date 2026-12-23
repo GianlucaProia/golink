@@ -244,7 +244,7 @@ check["GoLinkStop[All] with no links gives {}", GoLinkStop[All] === {}];
 
 (* GoCompile: typed Wolfram Language functions translated into Go source.
    The source is checked with gofmt -e (Go syntax) when Go is installed. *)
-gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad},
+gocompileTests[] := Module[{sum, escape, ints, logic, names, rnd, prnd, srcs, file, r, bad},
   log["\n===== GoCompile ====="];
   sum = GoCompileSource[{{x, _Real}, {n, _Integer}},
      Module[{s = 0.}, Do[s += Sin[x i], {i, n}]; s]];
@@ -304,7 +304,24 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad}
   check["GoCompileSource: any names for the variables (b, e, t, init, x, s)",
    StringQ[names] && StringContainsQ[names, "func Compiled(ctx context.Context, b float64, e int64) (result float64, err error) {"] &&
     StringContainsQ[names, "for s := int64(1); s <= sEnd; s++ {"]];
-  srcs = Select[{sum, escape, ints, logic, names}, StringQ];
+  (* random numbers *)
+  rnd = GoCompileSource[{{n, _Integer}},
+    Module[{c = 0}, Do[If[RandomReal[]^2 + RandomReal[{-1, 1}]^2 <= 1, c++], {n}]; 4. c/n]];
+  check["GoCompileSource: random numbers from one generator per call, drawn once in x^2",
+   StringQ[rnd] && StringContainsQ[rnd, "rng := gc.NewRand()"] && StringContainsQ[rnd, "rng.Real(0.0, 1.0)"] &&
+    StringContainsQ[rnd, "rng.Real(float64((-1)), 1.0)"] && StringCount[rnd, "rng.Real("] == 2];
+  prnd = GoCompileSource[{{s, _Integer}},
+    (SeedRandom[s]; ParallelTable[RandomInteger[{1, 6}] + Total[RandomVariate[NormalDistribution[0, 2], 3]], {10}])];
+  check["GoCompileSource: SeedRandom, and a generator for every element of ParallelTable",
+   StringQ[prnd] && StringContainsQ[prnd, "rng.Seed(s)"] && StringContainsQ[prnd, " = rng.Fork()"] &&
+    StringContainsQ[prnd, "\trng := rngFork.Element("] && StringContainsQ[prnd, "rng.Integer(1, 6)"] &&
+    StringContainsQ[prnd, "rng.NormalV(0.0, 2.0, 3)"]];
+  check["GoCompileSource: what random numbers cannot be",
+   Quiet[GoCompileSource[{{x, _Real}}, RandomInteger[{0., x}]]] === $Failed &&
+    Quiet[GoCompileSource[{{x, _Real}}, RandomVariate[PoissonDistribution[x]]]] === $Failed &&
+    Quiet[GoCompileSource[{{x, _Real}}, (SeedRandom[x]; RandomReal[])]] === $Failed &&
+    Quiet[GoCompileSource[{{n, _Integer}}, RandomReal[1, {n, n, n}]]] === $Failed];
+  srcs = Select[{sum, escape, ints, logic, names, rnd, prnd}, StringQ];
   file = FileNameJoin[{$TemporaryDirectory, "golink_gocompile_test.go"}];
   bad = {};
   Do[
@@ -315,7 +332,7 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad}
    {src, srcs}];
   Quiet[DeleteFile[file]];
   If[AssociationQ[r],
-   check["the generated sources are valid Go (gofmt -e)", Length[srcs] == 5 && bad === {}];
+   check["the generated sources are valid Go (gofmt -e)", Length[srcs] == 7 && bad === {}];
    Scan[log["      " <> #[[2]] <> "\n" <> #[[1]]] &, bad],
    log["SKIP  the generated sources are valid Go: gofmt not found"]]];
 
@@ -323,7 +340,7 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad}
    GOLINK_MODULE) and called, compared with the Wolfram Language *)
 gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, wlModq, fs,
    vec, wlVec, lin, wlLin, parts, wlParts, copies, sinv, pick, mand, wlMand, g1, g2, a1, a2, cache,
-   long, plong, t, x, st, stopped},
+   long, plong, tm, xr, st, stopped, mcpi, ppi, draws, seeded, pseeded, d},
   If[! AssociationQ[Quiet[RunProcess[{"go", "version"}]]],
    log["SKIP  GoCompile: go not found"]; Return[]];
   (* the programs of the tests are kept in a temporary directory, removed at the end *)
@@ -427,23 +444,53 @@ gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, w
     AssociationQ[st] && st["RunningCalls"] === 0 &&
      MatchQ[Normal[st["Functions"]], {KeyValuePattern[{"Errors" -> errors}]}]);
   If[Head[long] === GoCompiledFunction && Head[plong] === GoCompiledFunction,
-   {t, x} = AbsoluteTiming[long[10^12, TimeConstraint -> 0.5]];
-   check["GoCompile: TimeConstraint stops a loop in Go (" <> ms[t] <> ")",
-    FailureQ[x] && x[[1]] === "GoTimeout" && t < 1.5 && stopped[long, 1]];
-   {t, x} = AbsoluteTiming[TimeConstrained[long[10^12], 0.5]];
-   check["GoCompile: TimeConstrained stops a loop in Go (" <> ms[t] <> ")",
-    x === $Aborted && t < 1.5 && stopped[long, 2]];
-   {t, x} = AbsoluteTiming[TimeConstrained[plong[10^11], 0.5]];
-   check["GoCompile: TimeConstrained stops the goroutines of ParallelTable (" <> ms[t] <> ")",
-    x === $Aborted && t < 1.5 && stopped[plong, 1]];
+   {tm, xr} = AbsoluteTiming[long[10^12, TimeConstraint -> 0.5]];
+   check["GoCompile: TimeConstraint stops a loop in Go (" <> ms[tm] <> ")",
+    FailureQ[xr] && xr[[1]] === "GoTimeout" && tm < 1.5 && stopped[long, 1]];
+   {tm, xr} = AbsoluteTiming[TimeConstrained[long[10^12], 0.5]];
+   check["GoCompile: TimeConstrained stops a loop in Go (" <> ms[tm] <> ")",
+    xr === $Aborted && tm < 1.5 && stopped[long, 2]];
+   {tm, xr} = AbsoluteTiming[TimeConstrained[plong[10^11], 0.5]];
+   check["GoCompile: TimeConstrained stops the goroutines of ParallelTable (" <> ms[tm] <> ")",
+    xr === $Aborted && tm < 1.5 && stopped[plong, 1]];
    check["GoCompile: an interrupted function still works",
     Abs[long[100] - Sum[Sin[k], {k, 100.}]] < 10.^-12],
    check["GoCompile: functions with long loops", False]];
 
+  (* random numbers: statistics, not the numbers of the Wolfram Language,
+     which come from another generator *)
+  mcpi = GoCompile[{{n, _Integer}},
+    Module[{c = 0}, Do[If[RandomReal[]^2 + RandomReal[]^2 <= 1, c++], {n}]; 4. c/n], "Name" -> "MonteCarloPi"];
+  ppi = GoCompile[{{s, _Integer}, {n, _Integer}},
+    (SeedRandom[s];
+     4. Total[ParallelTable[Module[{c = 0}, Do[If[RandomReal[]^2 + RandomReal[]^2 <= 1, c++], {n}]; c], {8}]]/(8 n)),
+    "Name" -> "ParallelPi"];
+  draws = GoCompile[{{n, _Integer}},
+    {RandomReal[{2, 3}, n], RandomInteger[{1, 6}, n], RandomVariate[NormalDistribution[10, 2], n]}, "Name" -> "Draws"];
+  seeded = GoCompile[{{s, _Integer}, {n, _Integer}}, (SeedRandom[s]; RandomReal[1, n]), "Name" -> "Seeded"];
+  pseeded = GoCompile[{{s, _Integer}, {n, _Integer}}, (SeedRandom[s]; ParallelTable[RandomReal[], {n}]),
+    "Name" -> "ParallelSeeded"];
+  If[AllTrue[{mcpi, ppi, draws, seeded, pseeded}, Head[#] === GoCompiledFunction &],
+   xr = mcpi[10^6];
+   check["GoCompile: Monte Carlo estimate of Pi with RandomReal (" <> ToString[xr] <> ")", Abs[xr - Pi] < 0.01];
+   xr = ppi[1, 10^5];
+   check["GoCompile: the same estimate in ParallelTable, the same for the same seed (" <> ToString[xr] <> ")",
+    Abs[xr - Pi] < 0.015 && ppi[1, 10^5] === xr && ppi[2, 10^5] =!= xr];
+   d = draws[30000];
+   check["GoCompile: RandomReal, RandomInteger and NormalDistribution: ranges and statistics",
+    MatrixQ[d] && Min[d[[1]]] >= 2 && Max[d[[1]]] <= 3 && Union[d[[2]]] === N[Range[6]] &&
+     Abs[Mean[d[[3]]] - 10] < 0.1 && Abs[StandardDeviation[d[[3]]] - 2] < 0.1];
+   check["GoCompile: without SeedRandom every call gives other numbers", draws[5] =!= draws[5]];
+   check["GoCompile: SeedRandom gives the same numbers for the same seed",
+    seeded[42, 5] === seeded[42, 5] && seeded[42, 5] =!= seeded[43, 5] &&
+     pseeded[3, 1000] === pseeded[3, 1000] && Length[Union[pseeded[3, 1000]]] == 1000],
+   check["GoCompile: functions with random numbers", False]];
+
   check["GoCompile without Go fails with a message",
    Quiet[GoCompile[{{x, _Real}}, x + 1, "GoExecutable" -> "no-such-go", "Rebuild" -> True]] === $Failed];
 
-  fs = Select[{f, f2, esc, modq, vec, lin, parts, copies, sinv, pick, mand, a1, a2, long, plong}, Head[#] === GoCompiledFunction &];
+  fs = Select[{f, f2, esc, modq, vec, lin, parts, copies, sinv, pick, mand, a1, a2, long, plong,
+     mcpi, ppi, draws, seeded, pseeded}, Head[#] === GoCompiledFunction &];
   Scan[GoLinkStop, fs];
   check["GoLinkStop stops the programs of GoCompile", GoLinks[] === {}];
   Pause[0.5];
