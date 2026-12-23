@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.11.0 — unreleased
+## 0.11.0 — 2026-12-23
 
 - GoCompile: random numbers. `RandomReal`, `RandomInteger` and
   `RandomVariate` with `NormalDistribution` and `UniformDistribution`, with

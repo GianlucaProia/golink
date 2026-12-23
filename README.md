@@ -45,16 +45,16 @@ GoLink provides:
 - **Pure Go, no dependencies**: no cgo, no Wolfram libraries, one static
   executable per platform.
 
-Status: version 0.10.0, tested with Mathematica 12.1.1 and Wolfram Engine 15.0 on
+Status: version 0.11.0, tested with Mathematica 12.1.1 and Wolfram Engine 15.0 on
 Windows 64-bit.
 Other versions and platforms are expected to work but have not been tested yet.
 
 ## Install
 
-1. Download `GoLink-0.10.0.paclet` from the
+1. Download `GoLink-0.11.0.paclet` from the
    [releases page](https://github.com/GianlucaProia/golink/releases) and install it once:
    ```wolfram
-   PacletInstall["path/to/GoLink-0.10.0.paclet"]
+   PacletInstall["path/to/GoLink-0.11.0.paclet"]
    ```
 2. Load it and try the bundled demo program:
    ```wolfram
@@ -481,7 +481,7 @@ concurrency and live data straightforward.
 | `tools/builddemo/` | cross-compiles the demo for all platforms |
 | `tools/golden.wl` | generates the WXF reference data used by the Go tests |
 | `tools/make_notebook.py` | generates the Getting Started notebook |
-| `CHANGELOG.md`, `ROADMAP.md` | what each release added; what may come next |
+| `CHANGELOG.md` | what each release added |
 
 ```
 go test ./...                                    # Go tests (including byte-exact WXF checks)
