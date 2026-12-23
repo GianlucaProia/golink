@@ -10,6 +10,8 @@
 package gocompile
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"math"
 	"runtime"
@@ -285,4 +287,52 @@ func Boole(b bool) int64 {
 		return 1
 	}
 	return 0
+}
+
+// Stop tells the loops of a compiled function that its call was cancelled:
+// by Abort Evaluation, TimeConstrained or TimeConstraint in the Wolfram
+// Language. Every loop calls Check at each iteration, which
+// costs one atomic load; goroutines of ParallelFor share the same Stop.
+type Stop struct {
+	cancelled atomic.Bool
+}
+
+// NewStop watches ctx: once it is cancelled, Check panics. GoLink cancels the
+// context of a call when the call ends, so the goroutine that watches it always
+// ends too.
+func NewStop(ctx context.Context) *Stop {
+	s := &Stop{}
+	go func() {
+		<-ctx.Done()
+		s.cancelled.Store(true)
+	}()
+	return s
+}
+
+// interrupted is the value of the panic of Check, turned into ErrInterrupted
+// by Recover.
+type interrupted struct{}
+
+// ErrInterrupted is the error of a compiled function whose call was cancelled.
+var ErrInterrupted = errors.New("interrupted: the call was cancelled (Abort or time limit)")
+
+// Check leaves the compiled function, through a panic that Recover turns into
+// ErrInterrupted, if the call was cancelled.
+func (s *Stop) Check() {
+	if s.cancelled.Load() {
+		panic(interrupted{})
+	}
+}
+
+// Recover, deferred by a compiled function with loops, turns the panic of Check
+// into ErrInterrupted. Any other panic goes on, and GoLink turns it into a
+// Failure as usual.
+func Recover(err *error) {
+	if r := recover(); r != nil {
+		if _, ok := r.(interrupted); ok {
+			*err = ErrInterrupted
+			return
+		}
+		panic(r)
+	}
 }

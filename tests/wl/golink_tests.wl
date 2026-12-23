@@ -236,8 +236,8 @@ Module[{link = GoLinkStart[exe, "DefineSymbols" -> False], r, printed},
 Module[{link = GoLinkStart[exe, "DefineSymbols" -> False], r},
   KillProcess[link[[1]]["Process"]];
   Pause[0.3];
-  r = Quiet[GoLinkStop[link], GoLinkStop::ended];
-  check["GoLinkStop of a killed program gives a Failure", FailureQ[r] && r[[1]] === "GoLinkEnded"];
+  r = Quiet[Check[GoLinkStop[link], "message", GoLinkStop::ended], GoLinkStop::ended];
+  check["GoLinkStop of a killed program gives GoLinkStop::ended", r === "message" && GoLinks[] === {}];
   ];
 
 check["GoLinkStop[All] with no links gives {}", GoLinkStop[All] === {}];
@@ -249,7 +249,7 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad}
   sum = GoCompileSource[{{x, _Real}, {n, _Integer}},
      Module[{s = 0.}, Do[s += Sin[x i], {i, n}]; s]];
   check["GoCompileSource: a typed function becomes a Go program",
-   StringQ[sum] && StringContainsQ[sum, "func Compiled(x float64, n int64) float64 {"] &&
+   StringQ[sum] && StringContainsQ[sum, "func Compiled(ctx context.Context, x float64, n int64) (result float64, err error) {"] &&
     StringContainsQ[sum, "math.Sin("] && StringContainsQ[sum, "golink.Export(\"Compiled\""]];
   (* escape time of the Mandelbrot set at one point *)
   escape = GoCompileSource[{{cr, _Real}, {ci, _Real}, {maxIter, _Integer}},
@@ -261,7 +261,7 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad}
        k++];
       k], "Name" -> "Escape"];
   check["GoCompileSource: Module, While and an Integer result",
-   StringQ[escape] && StringContainsQ[escape, "func Escape(cr float64, ci float64, maxIter int64) int64 {"] &&
+   StringQ[escape] && StringContainsQ[escape, "func Escape(ctx context.Context, cr float64, ci float64, maxIter int64) (result int64, err error) {"] &&
     ! StringContainsQ[escape, "math.Pow"]];
   ints = GoCompileSource[{{n, _Integer}},
      Module[{c = 0}, Do[If[Mod[k, 3] == 0, c += Quotient[k, 2], c--], {k, n, 1, -1}]; c + Abs[n]^2]];
@@ -270,9 +270,14 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad}
     StringContainsQ[ints, "gc.AbsInt("] && StringContainsQ[ints, " >= "]];
   logic = GoCompileSource[{{x, _Real}}, 0 < x < 1 || Not[x != 2]];
   check["GoCompileSource: comparisons and logic give a bool", StringQ[logic] && StringContainsQ[logic, ") bool {"]];
+  check["GoCompileSource: loops check for interruption; a function without loops takes no context",
+   StringQ[sum] && StringQ[escape] && StringQ[logic] &&
+    StringContainsQ[sum, "stop := gc.NewStop(ctx)"] && StringCount[sum, "stop.Check()"] == 1 &&
+    StringCount[escape, "stop.Check()"] == 1 && StringContainsQ[sum, "return s, nil"] &&
+    StringFreeQ[logic, "context"] && StringFreeQ[logic, "stop"]];
   check["GoCompileSource: only the imports used, the helpers from golink/gocompile",
    StringQ[sum] && StringQ[ints] && StringQ[logic] &&
-    StringContainsQ[sum, "\"math\""] && StringFreeQ[sum, "gocompile"] &&
+    StringContainsQ[sum, "\t\"context\"\n\t\"math\"\n\n"] && StringContainsQ[sum, "gocompile"] &&
     StringContainsQ[ints, "gc \"github.com/GianlucaProia/golink/gocompile\""] && StringFreeQ[ints, "\"math\""] &&
     StringFreeQ[logic, "\"math\""] && StringFreeQ[logic, "gocompile"] &&
     AllTrue[{sum, ints, logic}, StringFreeQ[#, "func Ix("] && StringCount[#, "\nfunc "] == 2 &]];
@@ -292,12 +297,12 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad}
    Catch[Block[{GoLink`Private`$gcNames = {}},
       GoLink`Private`doLoops[Hold[s += i], {Hold[{i, 3}]}, Hold[Do[s += i, {i, 3}]],
        <|"Global`s" -> <|"Go" -> "s", "Type" -> "Integer"|>|>]], "GoLinkGoCompile"] ===
-    {"{", "\tvar iEnd int64 = 3", "\tfor i := int64(1); i <= iEnd; i++ {", "\t\ts += i", "\t}", "}"}];
+    {"{", "\tvar iEnd int64 = 3", "\tfor i := int64(1); i <= iEnd; i++ {", "\t\tstop.Check()", "\t\ts += i", "\t}", "}"}];
   (* variables with the names of pattern variables of the generator *)
   names = GoCompileSource[{{b, _Real}, {e, _Integer}},
     Module[{t = b, init = 0., x = 1}, Do[init += t/e^2 + x s, {s, 1, e}]; init]];
   check["GoCompileSource: any names for the variables (b, e, t, init, x, s)",
-   StringQ[names] && StringContainsQ[names, "func Compiled(b float64, e int64) float64 {"] &&
+   StringQ[names] && StringContainsQ[names, "func Compiled(ctx context.Context, b float64, e int64) (result float64, err error) {"] &&
     StringContainsQ[names, "for s := int64(1); s <= sEnd; s++ {"]];
   srcs = Select[{sum, escape, ints, logic, names}, StringQ];
   file = FileNameJoin[{$TemporaryDirectory, "golink_gocompile_test.go"}];
@@ -317,7 +322,8 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad}
 (* GoCompile: the programs built with go build (against this repository, by
    GOLINK_MODULE) and called, compared with the Wolfram Language *)
 gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, wlModq, fs,
-   vec, wlVec, lin, wlLin, parts, wlParts, copies, sinv, pick, mand, wlMand, g1, g2, a1, a2, cache},
+   vec, wlVec, lin, wlLin, parts, wlParts, copies, sinv, pick, mand, wlMand, g1, g2, a1, a2, cache,
+   long, plong, t, x, st, stopped},
   If[! AssociationQ[Quiet[RunProcess[{"go", "version"}]]],
    log["SKIP  GoCompile: go not found"]; Return[]];
   (* the programs of the tests are kept in a temporary directory, removed at the end *)
@@ -410,10 +416,34 @@ gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, w
     FileBaseName[a1["Executable"]] === a1["Name"] && StringStartsQ[a1["Executable"], cache] &&
     a1[1.] == 2. && a2[1.] == 3.];
 
+  (* a long loop stops in Go when the call is cancelled, not only the wait in
+     the Wolfram Language: no running call is left, the function counts an
+     error and still works *)
+  long = GoCompile[{{n, _Integer}}, Module[{s = 0.}, Do[s += Sin[k], {k, n}]; s], "Name" -> "LongLoop"];
+  plong = GoCompile[{{n, _Integer}}, Total[ParallelTable[Module[{s = 0.}, Do[s += Sin[k j], {k, n}]; s], {j, 8}]],
+    "Name" -> "LongParallel"];
+  stopped[g_, errors_] := (
+    Do[st = GoLinkStatus[g["Link"]]; If[AssociationQ[st] && st["RunningCalls"] === 0, Break[]]; Pause[0.05], {40}];
+    AssociationQ[st] && st["RunningCalls"] === 0 &&
+     MatchQ[Normal[st["Functions"]], {KeyValuePattern[{"Errors" -> errors}]}]);
+  If[Head[long] === GoCompiledFunction && Head[plong] === GoCompiledFunction,
+   {t, x} = AbsoluteTiming[long[10^12, TimeConstraint -> 0.5]];
+   check["GoCompile: TimeConstraint stops a loop in Go (" <> ms[t] <> ")",
+    FailureQ[x] && x[[1]] === "GoTimeout" && t < 1.5 && stopped[long, 1]];
+   {t, x} = AbsoluteTiming[TimeConstrained[long[10^12], 0.5]];
+   check["GoCompile: TimeConstrained stops a loop in Go (" <> ms[t] <> ")",
+    x === $Aborted && t < 1.5 && stopped[long, 2]];
+   {t, x} = AbsoluteTiming[TimeConstrained[plong[10^11], 0.5]];
+   check["GoCompile: TimeConstrained stops the goroutines of ParallelTable (" <> ms[t] <> ")",
+    x === $Aborted && t < 1.5 && stopped[plong, 1]];
+   check["GoCompile: an interrupted function still works",
+    Abs[long[100] - Sum[Sin[k], {k, 100.}]] < 10.^-12],
+   check["GoCompile: functions with long loops", False]];
+
   check["GoCompile without Go fails with a message",
    Quiet[GoCompile[{{x, _Real}}, x + 1, "GoExecutable" -> "no-such-go", "Rebuild" -> True]] === $Failed];
 
-  fs = Select[{f, f2, esc, modq, vec, lin, parts, copies, sinv, pick, mand, a1, a2}, Head[#] === GoCompiledFunction &];
+  fs = Select[{f, f2, esc, modq, vec, lin, parts, copies, sinv, pick, mand, a1, a2, long, plong}, Head[#] === GoCompiledFunction &];
   Scan[GoLinkStop, fs];
   check["GoLinkStop stops the programs of GoCompile", GoLinks[] === {}];
   Pause[0.5];

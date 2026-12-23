@@ -2,6 +2,13 @@
 
 ## 0.10.0 — unreleased
 
+- GoCompile: an interrupted call stops in Go too. Abort Evaluation,
+  `TimeConstrained` and `TimeConstraint` used to stop only the wait in the
+  Wolfram Language, while the loop went on in Go until the end. Now every
+  loop (`Do`, `While`, `For`, `Table`, `ParallelTable`) checks at each
+  iteration whether the call was cancelled (`gc.Stop`, one atomic load), and
+  a function with loops takes the context of the call and returns an error
+  when interrupted. Functions without loops are unchanged.
 - The helpers of GoCompile are a Go package, `gocompile` in the golink
   module, with its own tests, instead of 250 lines appended to every
   generated program. The generated programs import it as `gc`

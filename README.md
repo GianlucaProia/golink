@@ -304,11 +304,18 @@ variable with an initial value, which gives its type), `If`, `Do`, `While`,
 Integers are 64-bit, as in Go: there are no big integers. A part that does
 not exist gives a `Failure`, as other panics in Go.
 
+The loops (`Do`, `While`, `For`, `Table`, `ParallelTable`) check at every
+iteration whether the call was cancelled: Abort Evaluation, `TimeConstrained`
+and `TimeConstraint` stop the computation in Go too, not only the wait in the
+Wolfram Language. A function with loops takes the context of the call and
+returns an error when it is interrupted; the check is one atomic load, not
+measurable in a Mandelbrot loop.
+
 What Go does not have, or does differently, the generated code takes from the
 package `gocompile` of the golink module, imported as `gc`: `gc.Ix` for `Part`
 (from 1, negative from the end), `gc.ModInt` and `gc.QuotInt` with the signs of
 the Wolfram Language, arithmetic on vectors, `gc.Dot`, `gc.ConstV`, copies of
-lists, and `gc.ParallelFor` for `ParallelTable`. The package has its own Go
+lists, `gc.ParallelFor` for `ParallelTable`, and `gc.Stop` for interruptions. The package has its own Go
 tests; it is not meant to be used by hand, and can change between versions.
 
 `ParallelTable` computes the elements of its first iterator on one goroutine

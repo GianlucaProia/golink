@@ -1,12 +1,15 @@
 package gocompile
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // panicMessage runs f and returns the message of its panic, or "" without one.
@@ -138,5 +141,69 @@ func TestParallelFor(t *testing.T) {
 	})
 	if msg != "element 37" {
 		t.Errorf("panic %q, want element 37", msg)
+	}
+}
+
+// compiled is a function as GoCompile generates it, with a long loop that
+// stops when ctx is cancelled.
+func compiled(ctx context.Context, n int64) (result float64, err error) {
+	defer Recover(&err)
+	stop := NewStop(ctx)
+	var s float64
+	for k := int64(1); k <= n; k++ {
+		stop.Check()
+		s += math.Sin(float64(k))
+	}
+	return s, nil
+}
+
+func TestStop(t *testing.T) {
+	// not cancelled: the loop runs to the end
+	if _, err := compiled(context.Background(), 1000); err != nil {
+		t.Fatal(err)
+	}
+	// cancelled: the loop of 10^12 iterations ends soon
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	r, err := compiled(ctx, 1e12)
+	if !errors.Is(err, ErrInterrupted) || r != 0 {
+		t.Fatalf("got %v, %v; want 0, ErrInterrupted", r, err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("stopped after %v", d)
+	}
+}
+
+// in ParallelFor too, with the Stop shared by the goroutines
+func TestStopParallel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	f := func() (err error) {
+		defer Recover(&err)
+		stop := NewStop(ctx)
+		ParallelFor(1e12, func(k int64) {
+			stop.Check()
+			if k == 1000 {
+				cancel()
+			}
+		})
+		return nil
+	}
+	if err := f(); !errors.Is(err, ErrInterrupted) {
+		t.Fatalf("got %v, want ErrInterrupted", err)
+	}
+}
+
+// other panics are not errors: they go on, for GoLink to turn into a Failure
+func TestRecoverOtherPanics(t *testing.T) {
+	msg := panicMessage(func() {
+		var err error
+		func() {
+			defer Recover(&err)
+			Ix(5, 3)
+		}()
+	})
+	if !strings.Contains(msg, "does not exist") {
+		t.Errorf("panic %q", msg)
 	}
 }

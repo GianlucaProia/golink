@@ -13,7 +13,7 @@ numerical models). Effort: *low* is a rule in the translator of GoCompile,
 
 1. Done: helpers of GoCompile in a Go package (`golink/gocompile`), imported
    by the generated programs instead of being appended to every source.
-2. Interruption of long loops in compiled functions: `Abort` and
+2. Done: interruption of long loops in compiled functions: `Abort` and
    `TimeConstrained` stop the loop in Go too, through the context of the call.
 3. Random numbers in GoCompile (section 1 below).
 4. Reductions on lists: `Max`/`Min` of a vector, `Mean`, `Norm`, `Range`,
@@ -90,7 +90,7 @@ expression.
 
 | Item | Utility | Effort |
 |---|---|---|
-| interruption of long loops (`Abort`, `TimeConstrained`) through the context | high | medium |
+| interruption of long loops (`Abort`, `TimeConstrained`) through the context (done in 0.10.0) | high | medium |
 | several functions in one program; calls between them | high | medium (high for the calls) |
 | helpers in a Go package (`golink/gocompile`) with their own Go tests (done in 0.10.0) | high | low |
 | error messages that show the part not supported and suggest a way | medium | low |

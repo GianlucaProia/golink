@@ -531,18 +531,20 @@ GoLinkStop[link : GoLinkObject[a_]] := Module[
 
 GoLinkStop[All] := GoLinkStop /@ GoLinks[];
 
-stopFailure[ending_, running_, info_] := Module[{tag, msg},
-  {tag, msg} = Which[
-    ending === "Killed", {"GoLinkKilled", GoLinkStop::killed},
-    ! running, {"GoLinkEnded", GoLinkStop::ended},
-    ending === "Ended", {"GoLinkNoQuit", GoLinkStop::noquit},
-    True, {"GoLinkExitCode", GoLinkStop::exitcode}];
-  Message[msg, info["Program"], info["ExitCode"]];
+(* the name of the message is kept as a string: GoLinkStop::killed in a
+   variable would evaluate to its text, and Message needs the name *)
+stopFailure[ending_, running_, info_] := Module[{tag, name},
+  {tag, name} = Which[
+    ending === "Killed", {"GoLinkKilled", "killed"},
+    ! running, {"GoLinkEnded", "ended"},
+    ending === "Ended", {"GoLinkNoQuit", "noquit"},
+    True, {"GoLinkExitCode", "exitcode"}];
+  With[{n = name}, Message[MessageName[GoLinkStop, n], info["Program"], info["ExitCode"]]];
   If[info["Stderr"] =!= {},
    Print[Style["Standard error of " <> info["Program"] <> ", last lines:", Darker[Orange]]];
    Scan[Print[Style[#, Darker[Orange]]] &, info["Stderr"]]];
   Failure[tag, Join[
-    <|"MessageTemplate" -> msg, "MessageParameters" -> {info["Program"], info["ExitCode"]}|>, info]]];
+    <|"MessageTemplate" -> MessageName[GoLinkStop, name], "MessageParameters" -> {info["Program"], info["ExitCode"]}|>, info]]];
 
 processRunningQ[proc_] := Quiet[ProcessStatus[proc]] === "Running";
 
