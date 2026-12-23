@@ -266,10 +266,16 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad}
   ints = GoCompileSource[{{n, _Integer}},
      Module[{c = 0}, Do[If[Mod[k, 3] == 0, c += Quotient[k, 2], c--], {k, n, 1, -1}]; c + Abs[n]^2]];
   check["GoCompileSource: Mod, Quotient and Abs of integers, a loop counting down",
-   StringQ[ints] && StringContainsQ[ints, "modInt("] && StringContainsQ[ints, "quotInt("] &&
-    StringContainsQ[ints, "absInt("] && StringContainsQ[ints, " >= "]];
+   StringQ[ints] && StringContainsQ[ints, "gc.ModInt("] && StringContainsQ[ints, "gc.QuotInt("] &&
+    StringContainsQ[ints, "gc.AbsInt("] && StringContainsQ[ints, " >= "]];
   logic = GoCompileSource[{{x, _Real}}, 0 < x < 1 || Not[x != 2]];
   check["GoCompileSource: comparisons and logic give a bool", StringQ[logic] && StringContainsQ[logic, ") bool {"]];
+  check["GoCompileSource: only the imports used, the helpers from golink/gocompile",
+   StringQ[sum] && StringQ[ints] && StringQ[logic] &&
+    StringContainsQ[sum, "\"math\""] && StringFreeQ[sum, "gocompile"] &&
+    StringContainsQ[ints, "gc \"github.com/GianlucaProia/golink/gocompile\""] && StringFreeQ[ints, "\"math\""] &&
+    StringFreeQ[logic, "\"math\""] && StringFreeQ[logic, "gocompile"] &&
+    AllTrue[{sum, ints, logic}, StringFreeQ[#, "func Ix("] && StringCount[#, "\nfunc "] == 2 &]];
   check["GoCompileSource: what cannot be translated fails with a message",
    Quiet[GoCompileSource[{{x, _Real}}, Integrate[x, x]]] === $Failed &&
     Quiet[GoCompileSource[{x}, x]] === $Failed &&
@@ -283,7 +289,7 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, srcs, file, r, bad}
     Quiet[GoCompileSource[{{a, _Real, 3}}, 1]] === $Failed];
   (* a Do loop declares its variable: it was lost once, see iterSpec *)
   check["GoCompile: the variable of a Do loop is declared",
-   Catch[Block[{GoLink`Private`$gcNames = {}, GoLink`Private`$gcHelpers = {}},
+   Catch[Block[{GoLink`Private`$gcNames = {}},
       GoLink`Private`doLoops[Hold[s += i], {Hold[{i, 3}]}, Hold[Do[s += i, {i, 3}]],
        <|"Global`s" -> <|"Go" -> "s", "Type" -> "Integer"|>|>]], "GoLinkGoCompile"] ===
     {"{", "\tvar iEnd int64 = 3", "\tfor i := int64(1); i <= iEnd; i++ {", "\t\ts += i", "\t}", "}"}];

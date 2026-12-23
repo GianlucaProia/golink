@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.0 — unreleased
+
+- The helpers of GoCompile are a Go package, `gocompile` in the golink
+  module, with its own tests, instead of 250 lines appended to every
+  generated program. The generated programs import it as `gc`
+  (`gc.Ix`, `gc.ParallelFor`, ...), and `math` only when they use it: the
+  source of a compiled function is now the function and a `main`.
+  `Resources/GoCompile/helpers.go.txt` is gone. GoCompile of this version
+  needs golink v0.10.0, or a local copy with `GOLINK_MODULE`.
+
 ## 0.9.1 — 2026-12
 
 - `GoLinkStop` says how the program ended: an Association (program,
