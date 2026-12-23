@@ -299,7 +299,9 @@ and Booleans, and vectors and matrices of numbers (`{v, _Real, 1}`,
 `Min`, `Max`, `Floor`, `Round`, `Boole`; `Part` (from 1, negative from the
 end), `Length`, `Total`, `Dot`, `ConstantArray`, `Table`; `Module` (every
 variable with an initial value, which gives its type), `If`, `Do`, `While`,
-`For` and assignments, also to parts (`v[[i]] = x`); random numbers
+`For` and assignments, also to parts (`v[[i]] = x`); on vectors `Max`, `Min`,
+`Mean`, `Variance`, `StandardDeviation`, `Norm`, `Accumulate`, `Differences`,
+`Reverse`, `Sort`, and `Range`, `Total` of a matrix; random numbers
 (`RandomReal`, `RandomInteger`, `RandomVariate` with `NormalDistribution` and
 `UniformDistribution`, `SeedRandom`). Anything else, such as
 `Integrate`, fails with a message: no Go code is better than wrong Go code.

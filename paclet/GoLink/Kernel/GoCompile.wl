@@ -271,9 +271,14 @@ valCall[name_String, h_, env_] := Module[{hs = heldArgs[h], vs, n},
    "Min" | "Max", Module[{t},
     vs = vals[hs, env];
     If[vs === {}, gcFail[holdForm[h], name <> " needs arguments"]];
-    requireNumeric[vs, h];
-    t = commonType[vs];
-    If[Length[vs] == 1, First[vs],
+    Which[
+     (* the largest or smallest element of a vector *)
+     Length[vs] == 1 && rankOf[vs[[1, "Type"]]] == 1,
+     res[vs[[1, "Pre"]], "gc." <> name <> "V(" <> vs[[1, "Code"]] <> ")", elementOf[vs[[1, "Type"]]]],
+     Length[vs] == 1, requireNumeric[vs, h]; First[vs],
+     True,
+     requireNumeric[vs, h];
+     t = commonType[vs];
      res[pres[vs], ToLowerCase[name] <> "(" <> StringRiffle[convert[#, t, h] & /@ vs, ", "] <> ")", t]]],
    "Mod" | "Quotient", Module[{t},
     If[n != 2, gcFail[holdForm[h], name <> " needs two arguments"]];
@@ -311,8 +316,17 @@ valCall[name_String, h_, env_] := Module[{hs = heldArgs[h], vs, n},
      If[! arrayQ[v["Type"]], gcFail[holdForm[h], "Length of something that is not a list"]];
      res[v["Pre"], "int64(len(" <> v["Code"] <> "))", "Integer"]]],
    "Total", one[hs, h, env, Function[v,
-     If[rankOf[v["Type"]] != 1, gcFail[holdForm[h], "Total of a vector (of a matrix: not supported yet)"]];
-     res[v["Pre"], "gc.Sum(" <> v["Code"] <> ")", elementOf[v["Type"]]]]],
+     Switch[rankOf[v["Type"]],
+      1, res[v["Pre"], "gc.Sum(" <> v["Code"] <> ")", elementOf[v["Type"]]],
+      2, res[v["Pre"], "gc.SumM(" <> v["Code"] <> ")", elementOf[v["Type"]]],
+      _, gcFail[holdForm[h], "Total of a vector or of a matrix"]]]],
+   "Mean" | "Variance" | "StandardDeviation" | "Norm", one[hs, h, env, Function[v,
+     If[rankOf[v["Type"]] != 1, gcFail[holdForm[h], name <> " of a vector"]];
+     res[v["Pre"], "gc." <> name <> "(" <> v["Code"] <> ")", "Real"]]],
+   "Accumulate" | "Differences" | "Reverse" | "Sort", one[hs, h, env, Function[v,
+     If[rankOf[v["Type"]] != 1, gcFail[holdForm[h], name <> " of a vector"]];
+     res[v["Pre"], "gc." <> name <> "(" <> v["Code"] <> ")", v["Type"]]]],
+   "Range", rangeValue[hs, h, env],
    "Dot", dotValue[hs, h, env],
    "ConstantArray", constantArrayValue[hs, h, env],
    "Table", tableValue[hs, h, env, False],
@@ -322,6 +336,18 @@ valCall[name_String, h_, env_] := Module[{hs = heldArgs[h], vs, n},
    "Do" | "While" | "For" | "Increment" | "PreIncrement" | "Decrement" | "PreDecrement" | "Break" | "Continue",
    gcFail[holdForm[h], name <> " has no value: end with the result, as in Module[{s = 0.}, Do[...]; s]"],
    _, gcFail[holdForm[h], name <> " is not supported by GoCompile"]]];
+
+(* Range[n], Range[a, b], Range[a, b, d]: integers, or reals if any bound is real *)
+rangeValue[hs_List, h_, env_] := Module[{vs = vals[hs, env], unit = res[{}, "1", "Integer"], args, t},
+  args = Switch[Length[vs],
+    1, {unit, vs[[1]], unit},
+    2, Append[vs, unit],
+    3, vs,
+    _, gcFail[holdForm[h], "Range[n], Range[a, b] or Range[a, b, d]"]];
+  requireNumeric[args, h];
+  t = commonType[args];
+  res[pres[vs], If[t === "Integer", "gc.RangeInt(", "gc.RangeReal("] <>
+    StringRiffle[convert[#, t, h] & /@ args, ", "] <> ")", listOf[t]]];
 
 (* a + b + ...: elementwise with vectors *)
 plusValue[vs_List, h_] := If[NoneTrue[vs, arrayQ[#["Type"]] &],

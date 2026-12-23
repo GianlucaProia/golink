@@ -244,7 +244,7 @@ check["GoLinkStop[All] with no links gives {}", GoLinkStop[All] === {}];
 
 (* GoCompile: typed Wolfram Language functions translated into Go source.
    The source is checked with gofmt -e (Go syntax) when Go is installed. *)
-gocompileTests[] := Module[{sum, escape, ints, logic, names, rnd, prnd, srcs, file, r, bad},
+gocompileTests[] := Module[{sum, escape, ints, logic, names, rnd, prnd, lists, srcs, file, r, bad},
   log["\n===== GoCompile ====="];
   sum = GoCompileSource[{{x, _Real}, {n, _Integer}},
      Module[{s = 0.}, Do[s += Sin[x i], {i, n}]; s]];
@@ -321,7 +321,16 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, rnd, prnd, srcs, fi
     Quiet[GoCompileSource[{{x, _Real}}, RandomVariate[PoissonDistribution[x]]]] === $Failed &&
     Quiet[GoCompileSource[{{x, _Real}}, (SeedRandom[x]; RandomReal[])]] === $Failed &&
     Quiet[GoCompileSource[{{n, _Integer}}, RandomReal[1, {n, n, n}]]] === $Failed];
-  srcs = Select[{sum, escape, ints, logic, names, rnd, prnd}, StringQ];
+  lists = GoCompileSource[{{v, _Real, 1}, {n, _Integer}},
+    Max[v] + Min[v] + Mean[v] + Norm[v] + Total[Accumulate[Range[n]]] + Length[Sort[Reverse[v]]]];
+  check["GoCompileSource: reductions on lists from the helpers",
+   StringQ[lists] && AllTrue[{"gc.MaxV(v)", "gc.MinV(v)", "gc.Mean(v)", "gc.Norm(v)",
+      "gc.Sum(gc.Accumulate(gc.RangeInt(1, n, 1)))", "gc.Sort(gc.Reverse(v))"}, StringContainsQ[lists, #] &]];
+  check["GoCompileSource: what reductions cannot be",
+   Quiet[GoCompileSource[{{m, _Real, 2}}, Mean[m]]] === $Failed &&
+    Quiet[GoCompileSource[{{x, _Real}}, Accumulate[x]]] === $Failed &&
+    Quiet[GoCompileSource[{{n, _Integer}}, Range[1, 2, 3, 4]]] === $Failed];
+  srcs = Select[{sum, escape, ints, logic, names, rnd, prnd, lists}, StringQ];
   file = FileNameJoin[{$TemporaryDirectory, "golink_gocompile_test.go"}];
   bad = {};
   Do[
@@ -332,15 +341,19 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, rnd, prnd, srcs, fi
    {src, srcs}];
   Quiet[DeleteFile[file]];
   If[AssociationQ[r],
-   check["the generated sources are valid Go (gofmt -e)", Length[srcs] == 7 && bad === {}];
+   check["the generated sources are valid Go (gofmt -e)", Length[srcs] == 8 && bad === {}];
    Scan[log["      " <> #[[2]] <> "\n" <> #[[1]]] &, bad],
    log["SKIP  the generated sources are valid Go: gofmt not found"]]];
 
 (* GoCompile: the programs built with go build (against this repository, by
    GOLINK_MODULE) and called, compared with the Wolfram Language *)
-gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, wlModq, fs,
+gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, wlModq,
    vec, wlVec, lin, wlLin, parts, wlParts, copies, sinv, pick, mand, wlMand, g1, g2, a1, a2, cache,
-   long, plong, tm, xr, st, stopped, mcpi, ppi, draws, seeded, pseeded, d},
+   long, plong, tm, xr, st, stopped, mcpi, ppi, draws, seeded, pseeded, d,
+   stats, seqs, diffs, ranges, rrange, mtotal, vs, done},
+  (* the programs of a test are stopped when it is over: few links stay open at
+     once, which Wolfram Language 15.0 on Windows handles badly *)
+  done[gs___] := Scan[If[Head[#] === GoCompiledFunction && MemberQ[GoLinks[], #["Link"]], GoLinkStop[#]] &, {gs}];
   If[! AssociationQ[Quiet[RunProcess[{"go", "version"}]]],
    log["SKIP  GoCompile: go not found"]; Return[]];
   (* the programs of the tests are kept in a temporary directory, removed at the end *)
@@ -402,9 +415,11 @@ gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, w
   sinv = GoCompile[{{v, _Real, 1}}, Sin[v] + Length[v], "Name" -> "SinVector"];
   check["GoCompile: Sin of a vector (listable)",
    Head[sinv] === GoCompiledFunction && Max[Abs[sinv[{0.1, 0.2, 3.}] - (Sin[{0.1, 0.2, 3.}] + 3)]] < 10^-12];
+  done[f, f2, esc, modq, vec, lin, parts, copies, sinv];
   pick = GoCompile[{{v, _Real, 1}, {i, _Integer}}, v[[i]], "Name" -> "Pick"];
   check["GoCompile: a part that does not exist gives a Failure, and the program goes on",
    Head[pick] === GoCompiledFunction && FailureQ[pick[{1., 2.}, 5]] && pick[{1., 2.}, -1] == 2.];
+  done[pick];
 
   (* ParallelTable: the Mandelbrot set on goroutines *)
   mand = GoCompile[{{xmin, _Real}, {xmax, _Real}, {ymin, _Real}, {ymax, _Real}, {w, _Integer}, {hh, _Integer}, {maxIter, _Integer}},
@@ -432,6 +447,7 @@ gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, w
     StringMatchQ[a1["Name"], "Compiled" ~~ Repeated[HexadecimalCharacter, {6}]] && a1["Name"] =!= a2["Name"] &&
     FileBaseName[a1["Executable"]] === a1["Name"] && StringStartsQ[a1["Executable"], cache] &&
     a1[1.] == 2. && a2[1.] == 3.];
+  done[mand, a1, a2];
 
   (* a long loop stops in Go when the call is cancelled, not only the wait in
      the Wolfram Language: no running call is left, the function counts an
@@ -456,6 +472,7 @@ gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, w
    check["GoCompile: an interrupted function still works",
     Abs[long[100] - Sum[Sin[k], {k, 100.}]] < 10.^-12],
    check["GoCompile: functions with long loops", False]];
+  done[long, plong];
 
   (* random numbers: statistics, not the numbers of the Wolfram Language,
      which come from another generator *)
@@ -485,13 +502,37 @@ gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, w
     seeded[42, 5] === seeded[42, 5] && seeded[42, 5] =!= seeded[43, 5] &&
      pseeded[3, 1000] === pseeded[3, 1000] && Length[Union[pseeded[3, 1000]]] == 1000],
    check["GoCompile: functions with random numbers", False]];
+  done[mcpi, ppi, draws, seeded, pseeded];
+
+  (* reductions on lists, against the Wolfram Language *)
+  stats = GoCompile[{{v, _Real, 1}},
+    {Max[v], Min[v], Mean[v], Norm[v], Variance[v], StandardDeviation[v], Total[v]}, "Name" -> "ListStats"];
+  seqs = GoCompile[{{v, _Integer, 1}}, {Accumulate[v], Reverse[v], Sort[v]}, "Name" -> "Sequences"];
+  diffs = GoCompile[{{v, _Integer, 1}}, Differences[v], "Name" -> "Diffs"];
+  ranges = GoCompile[{{n, _Integer}}, {Total[Range[n]], Total[Range[3, n, 2]], Length[Range[n, 1, -1]], Max[Range[-n, n]]},
+    "Name" -> "Ranges"];
+  rrange = GoCompile[{{a, _Real}, {b, _Real}, {dd, _Real}}, Range[a, b, dd], "Name" -> "RealRange"];
+  mtotal = GoCompile[{{m, _Real, 2}}, Total[m], "Name" -> "MatrixTotal"];
+  If[AllTrue[{stats, seqs, diffs, ranges, rrange, mtotal}, Head[#] === GoCompiledFunction &],
+   vs = Table[RandomReal[{-5, 5}, RandomInteger[{2, 30}]], {20}];
+   check["GoCompile: Max, Min, Mean, Norm, Variance, StandardDeviation, Total as in the Wolfram Language",
+    AllTrue[vs, Max[Abs[stats[#] - N[{Max[#], Min[#], Mean[#], Norm[#], Variance[#], StandardDeviation[#], Total[#]}]]] < 10.^-9 &]];
+   vs = Table[RandomInteger[{-9, 9}, RandomInteger[{1, 30}]], {20}];
+   check["GoCompile: Accumulate, Reverse, Sort, Differences as in the Wolfram Language",
+    AllTrue[vs, seqs[#] === {Accumulate[#], Reverse[#], Sort[#]} && diffs[#] === Differences[#] &]];
+   check["GoCompile: Range of integers as in the Wolfram Language",
+    AllTrue[{1, 2, 7, 10, 25}, ranges[#] === {Total[Range[#]], Total[Range[3, #, 2]], Length[Range[#, 1, -1]], Max[Range[-#, #]]} &]];
+   check["GoCompile: Range of reals as in the Wolfram Language (Range[0., 1., 0.1] has 11 elements)",
+    AllTrue[{{0., 1., 0.1}, {1., 2., 0.3}, {2., -1., -0.5}, {0., 1., 2.}},
+     Length[rrange @@ #] == Length[Range @@ #] && Max[Abs[rrange @@ # - Range @@ #]] < 10.^-12 &]];
+   check["GoCompile: Total of a matrix adds the rows", With[{m = RandomReal[1, {4, 3}]}, Max[Abs[mtotal[m] - Total[m]]] < 10.^-12]];
+   check["GoCompile: Max of an empty list gives a Failure", FailureQ[stats[{}]]],
+   check["GoCompile: functions with reductions on lists", False]];
 
   check["GoCompile without Go fails with a message",
    Quiet[GoCompile[{{x, _Real}}, x + 1, "GoExecutable" -> "no-such-go", "Rebuild" -> True]] === $Failed];
 
-  fs = Select[{f, f2, esc, modq, vec, lin, parts, copies, sinv, pick, mand, a1, a2, long, plong,
-     mcpi, ppi, draws, seeded, pseeded}, Head[#] === GoCompiledFunction &];
-  Scan[GoLinkStop, fs];
+  done[stats, seqs, diffs, ranges, rrange, mtotal];
   check["GoLinkStop stops the programs of GoCompile", GoLinks[] === {}];
   Pause[0.5];
   check["GoCompileClear removes the programs kept", GoCompileClear[] === cache && ! DirectoryQ[cache]];

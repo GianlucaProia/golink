@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.12.0 — unreleased
+
+- GoCompile: reductions and sequences on lists, as in the Wolfram Language.
+  `Max` and `Min` of a vector, `Mean`, `Variance`, `StandardDeviation`
+  (n - 1 in the denominator), `Norm`, `Total` of a matrix (the sums of the
+  columns), `Range` of integers or reals (every element a + k d, so
+  `Range[0., 1., 0.1]` has 11 elements), `Accumulate`, `Differences`,
+  `Reverse`, `Sort`. An empty list where the Wolfram Language gives a
+  message (`Max[{}]`, `Mean[{}]`) gives a `Failure`.
+
 ## 0.11.0 — 2026-12-23
 
 - GoCompile: random numbers. `RandomReal`, `RandomInteger` and
