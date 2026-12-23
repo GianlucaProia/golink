@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.0 — unreleased
+## 0.11.0 — unreleased
 
 - GoCompile: random numbers. `RandomReal`, `RandomInteger` and
   `RandomVariate` with `NormalDistribution` and `UniformDistribution`, with
@@ -17,6 +17,14 @@
   iteration whether the call was cancelled (`gc.Stop`, one atomic load), and
   a function with loops takes the context of the call and returns an error
   when interrupted. Functions without loops are unchanged.
+- `GoLinkStop` gives its messages again (`GoLinkStop::ended` and the others):
+  in 0.9.1 and 0.10.0 they came out as `Message::name`, with the `Failure`
+  right but no readable message.
+- GoCompile of this version needs golink v0.11.0, or a local copy with
+  `GOLINK_MODULE`: v0.10.0 does not have `gc.Stop` and `gc.Rand`.
+
+## 0.10.0 — 2026-12-23
+
 - The helpers of GoCompile are a Go package, `gocompile` in the golink
   module, with its own tests, instead of 250 lines appended to every
   generated program. The generated programs import it as `gc`

@@ -9,24 +9,26 @@ Utility: how much an item helps in real uses (simulations, data analysis,
 numerical models). Effort: *low* is a rule in the translator of GoCompile,
 *medium* also needs a helper in Go, *high* more than that.
 
-## 0.10.0 (planned)
+## 0.11.0 (planned)
 
-1. Done: helpers of GoCompile in a Go package (`golink/gocompile`), imported
-   by the generated programs instead of being appended to every source.
-2. Done: interruption of long loops in compiled functions: `Abort` and
+Released in 0.10.0: the helpers of GoCompile in a Go package
+(`golink/gocompile`), imported by the generated programs instead of being
+appended to every source.
+
+1. Done: interruption of long loops in compiled functions: `Abort` and
    `TimeConstrained` stop the loop in Go too, through the context of the call.
-3. Done: random numbers in GoCompile (section 1 below).
-4. Reductions on lists: `Max`/`Min` of a vector, `Mean`, `Norm`, `Range`,
+2. Done: random numbers in GoCompile (section 1 below).
+3. Reductions on lists: `Max`/`Min` of a vector, `Mean`, `Norm`, `Range`,
    `Accumulate` (section 2).
-5. Arithmetic on matrices and `Transpose` (section 3).
-6. `Which`, `Switch`, `Return` (section 4).
-7. Several functions in one program, with one call of GoCompile.
+4. Arithmetic on matrices and `Transpose` (section 3).
+5. `Which`, `Switch`, `Return` (section 4).
+6. Several functions in one program, with one call of GoCompile.
 
 With these, a parallel Monte Carlo simulation is a natural example.
 
 ## GoCompile: functions of the Wolfram Language
 
-### 1. Random numbers (done in 0.10.0, with `UniformDistribution` too)
+### 1. Random numbers (done for 0.11.0, with `UniformDistribution` too)
 
 | Function | Utility | Effort | Notes |
 |---|---|---|---|
@@ -90,7 +92,7 @@ expression.
 
 | Item | Utility | Effort |
 |---|---|---|
-| interruption of long loops (`Abort`, `TimeConstrained`) through the context (done in 0.10.0) | high | medium |
+| interruption of long loops (`Abort`, `TimeConstrained`) through the context (done for 0.11.0) | high | medium |
 | several functions in one program; calls between them | high | medium (high for the calls) |
 | helpers in a Go package (`golink/gocompile`) with their own Go tests (done in 0.10.0) | high | low |
 | error messages that show the part not supported and suggest a way | medium | low |

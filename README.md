@@ -45,16 +45,16 @@ GoLink provides:
 - **Pure Go, no dependencies**: no cgo, no Wolfram libraries, one static
   executable per platform.
 
-Status: version 0.9.1, tested with Mathematica 12.1.1 and Wolfram Engine 15.0 on
+Status: version 0.10.0, tested with Mathematica 12.1.1 and Wolfram Engine 15.0 on
 Windows 64-bit.
 Other versions and platforms are expected to work but have not been tested yet.
 
 ## Install
 
-1. Download `GoLink-0.9.1.paclet` from the
+1. Download `GoLink-0.10.0.paclet` from the
    [releases page](https://github.com/GianlucaProia/golink/releases) and install it once:
    ```wolfram
-   PacletInstall["path/to/GoLink-0.9.1.paclet"]
+   PacletInstall["path/to/GoLink-0.10.0.paclet"]
    ```
 2. Load it and try the bundled demo program:
    ```wolfram
@@ -564,7 +564,7 @@ Windows: `winget install Python.Python.3.12`).
    `paclet/GoLink/Kernel/GoLink.wl` and `CHANGELOG.md`; commit and push.
 2. Run `make quality`, `make test` and `make` (or test the CI artifact of that
    commit) and check that all tests pass.
-3. Tag the commit: `git tag v0.9.1` and `git push origin v0.9.1`. The Release
+3. Tag the commit: `git tag v0.11.0` and `git push origin v0.11.0`. The Release
    workflow runs the tests again and creates the GitHub release.
 4. Attach `GoLink-<version>.paclet` to the release.
 
