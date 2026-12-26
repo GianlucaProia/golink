@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.0 — unreleased
+
+- GoCompile: `Which`, `Switch` and `Return`. `Which` and `Switch` work as
+  values and as statements, as chains of `if` (so `Break` inside them still
+  leaves the loop, as in the Wolfram Language); every test is computed only
+  when the ones before are false, and the expression of `Switch` once. The
+  forms of `Switch` are literal numbers or Booleans, alternatives of them and
+  `_`. A value for which no test or form matches gives a `Failure`.
+  `Return[x]` leaves the function, with `x` converted to the type of the
+  result (`Return[0]` in a function of reals); it is refused inside loops,
+  where in the Wolfram Language it leaves only the loop.
+
 ## 0.12.0 — 2026-12-27
 
 - GoCompile: reductions and sequences on lists, as in the Wolfram Language.

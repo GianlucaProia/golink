@@ -59,7 +59,7 @@ $goReserved = {"break", "case", "chan", "const", "continue", "default", "defer",
    "interface", "map", "package", "range", "return", "select", "struct",
    "switch", "type", "var", "math", "golink", "main", "float64", "int64",
    "bool", "min", "max", "len", "cap", "make", "append", "copy", "new", "clear",
-   "true", "false", "nil", "gc", "context", "ctx", "stop", "err", "result", "rng"};
+   "true", "false", "nil", "gc", "context", "ctx", "stop", "err", "result", "rng", "gcRETURN"};
 
 (* a new Go identifier from a Wolfram Language name, unique in the program *)
 newName[base_String] := Module[{b, n = 1, name},
@@ -98,7 +98,7 @@ indent[lines_List] := ("\t" <> #) & /@ lines;
 (* ---------------------------------------------------------------------- *)
 (* the program *)
 
-goProgram[params_Hold, body_Hold, name_String] := Module[{env = <||>, sig = {}, v, lines},
+goProgram[params_Hold, body_Hold, name_String] := Module[{env = <||>, sig = {}, v, lines, rt, loops},
   If[! MatchQ[params, Hold[_List]],
    gcFail[holdForm[params], "the arguments are a list: {{x, _Real}, {n, _Integer}, {v, _Real, 1}, ...}"]];
   Scan[
@@ -108,22 +108,26 @@ goProgram[params_Hold, body_Hold, name_String] := Module[{env = <||>, sig = {}, 
      env = Append[env, p[[2]] -> <|"Go" -> go, "Type" -> p[[3]]|>];
      AppendTo[sig, {p[[1]], go <> " " <> goType[p[[3]]]}]]],
    heldArgs[params]];
+  $gcReturns = {};
   v = val[body, env];
   If[v["Type"] === "Null",
    gcFail[holdForm[body], "the function must end with a value: a number, a Boolean or a list"]];
-  lines = Join[v["Pre"], {"return " <> v["Code"]}];
+  (* the type of the result: of the last value and of every Return *)
+  rt = resultType[If[v["Type"] === "Return", {}, {v["Type"]}], body];
+  lines = Join[v["Pre"], If[v["Type"] === "Return", {}, {returnMarker[res[{}, v["Code"], v["Type"]]]}]];
   (* random numbers: one generator per call, seeded at random *)
   If[usesRandQ[lines], lines = Prepend[lines, "rng := gc.NewRand()"]];
-  lines = If[AnyTrue[Flatten[lines], StringContainsQ[#, $gcCheck] &],
-    (* loops: the function takes the context of the call and stops when it is cancelled *)
+  (* loops: the function takes the context of the call and stops when it is cancelled *)
+  loops = AnyTrue[Flatten[lines], StringContainsQ[#, $gcCheck] &];
+  lines = returnLines[Flatten[lines], rt, loops, body];
+  lines = If[loops,
     Flatten[{
       "func " <> name <> "(" <> StringRiffle[Prepend[sig[[All, 2]], "ctx context.Context"], ", "] <> ") " <>
-       "(result " <> goType[v["Type"]] <> ", err error) {",
-      indent[Join[{"defer gc.Recover(&err)", "stop := gc.NewStop(ctx)"},
-        Most[lines], {Last[lines] <> ", nil"}]],
+       "(result " <> goType[rt] <> ", err error) {",
+      indent[Join[{"defer gc.Recover(&err)", "stop := gc.NewStop(ctx)"}, lines]],
       "}"}],
     Flatten[{
-      "func " <> name <> "(" <> StringRiffle[sig[[All, 2]], ", "] <> ") " <> goType[v["Type"]] <> " {",
+      "func " <> name <> "(" <> StringRiffle[sig[[All, 2]], ", "] <> ") " <> goType[rt] <> " {",
       indent[lines],
       "}"}]];
   StringRiffle[Flatten[{
@@ -308,6 +312,9 @@ valCall[name_String, h_, env_] := Module[{hs = heldArgs[h], vs, n},
    "Boole", one[hs, h, env, Function[v,
      requireBoolean[{v}, h]; res[v["Pre"], "gc.Boole(" <> v["Code"] <> ")", "Integer"]]],
    "If", ifValue[hs, h, env],
+   "Which", whichValue[hs, h, env],
+   "Switch", switchValue[hs, h, env],
+   "Return", returnValue[hs, h, env],
    "Module", moduleValue[hs, h, env],
    "CompoundExpression", Module[{pre = Join @@ (stmt[#, env] & /@ Most[hs]), last = val[Last[hs], env]},
     res[Join[pre, last["Pre"]], last["Code"], last["Type"]]],
@@ -574,16 +581,16 @@ ifValue[hs_List, h_, env_] := Module[{c, a, b, t, r},
   requireBoolean[{c}, h];
   a = val[hs[[2]], env];
   b = val[hs[[3]], env];
-  t = Which[
-    a["Type"] === b["Type"], a["Type"],
-    numericQ[a] && numericQ[b], "Real",
-    True, gcFail[holdForm[h], "the branches of If have different types"]];
+  t = branchType[{a, b}, "If", h];
   If[t === "Null", gcFail[holdForm[h], "If used as a value has no value"]];
+  If[t === "Return",
+   Return[res[Join[c["Pre"], {"if " <> c["Code"] <> " {"}, indent[a["Pre"]], {"} else {"}, indent[b["Pre"]], {"}"}],
+     "", "Return"]]];
   r = newName["r"];
   res[Join[c["Pre"], {"var " <> r <> " " <> goType[t], "if " <> c["Code"] <> " {"},
-    indent[Join[a["Pre"], {r <> " = " <> convert[a, t, h]}]],
+    indent[assignBranch[a, r, t, h]],
     {"} else {"},
-    indent[Join[b["Pre"], {r <> " = " <> convert[b, t, h]}]],
+    indent[assignBranch[b, r, t, h]],
     {"}"}], r, t]];
 
 (* Module[{x = init, ...}, body]: every variable needs an initial value, which
@@ -669,6 +676,128 @@ seedStmt[hs_List, h_, env_] := Switch[Length[hs],
    _, gcFail[holdForm[h], "SeedRandom[s] or SeedRandom[]"]];
 
 (* ---------------------------------------------------------------------- *)
+(* Return[x] leaves the function. Its line is a marker until the end, when
+   the type of the result is known (Return[0] in a function of reals gives
+   0.0) and whether the function also returns an error (with loops). Return
+   is not supported inside loops: in the Wolfram Language it leaves only the
+   loop, in Go it would leave the function. *)
+
+$gcReturns = {};
+returnMarker[v_] := "gcRETURN\t" <> v["Type"] <> "\t" <> v["Code"];
+returnQ[lines_List] := AnyTrue[Flatten[lines], StringContainsQ[#, "gcRETURN\t"] &];
+noReturn[lines_List, what_String, h_] := If[returnQ[lines],
+   gcFail[holdForm[h], "Return inside " <> what <> " is not supported: use Break with a variable"]];
+
+returnValue[hs_List, h_, env_] := Module[{v},
+  If[Length[hs] != 1, gcFail[holdForm[h], "Return[x], with a value"]];
+  v = val[First[hs], env];
+  If[v["Type"] === "Null" || v["Type"] === "Return", gcFail[holdForm[h], "Return[x] needs a value"]];
+  AppendTo[$gcReturns, v["Type"]];
+  res[Append[v["Pre"], returnMarker[v]], "", "Return"]];
+
+resultType[types0_List, h_] := Module[{types = Union[Join[types0, $gcReturns]]},
+  Which[
+   Length[types] == 1, First[types],
+   SubsetQ[{"Integer", "Real"}, types], "Real",
+   SubsetQ[{"IntegerVector", "RealVector"}, types], "RealVector",
+   SubsetQ[{"IntegerMatrix", "RealMatrix"}, types], "RealMatrix",
+   True, gcFail[holdForm[h], "Return and the last value have different types: " <> StringRiffle[types, ", "]]]];
+
+returnLines[lines_List, rt_String, loops_, h_] := StringReplace[lines,
+   StartOfString ~~ gcTabs : "\t" ... ~~ "gcRETURN\t" ~~ gcT : WordCharacter .. ~~ "\t" ~~ gcCode___ ~~ EndOfString :>
+    gcTabs <> "return " <> convert[res[{}, gcCode, gcT], rt, h] <> If[TrueQ[loops], ", nil", ""]];
+
+(* the value of a branch assigned to r, or its Return *)
+assignBranch[v_, r_, t_, h_] := If[v["Type"] === "Return", v["Pre"], Join[v["Pre"], {r <> " = " <> convert[v, t, h]}]];
+branchType[vs_List, what_String, h_] := Module[{ts = DeleteCases[#["Type"] & /@ vs, "Return"]},
+  Which[
+   ts === {}, "Return",
+   SameQ @@ ts, First[ts],
+   AllTrue[ts, MemberQ[{"Integer", "Real"}, #] &], "Real",
+   True, gcFail[holdForm[h], "the branches of " <> what <> " have different types"]]];
+
+(* a chain of tests, if ... else if ...: every test is computed only when the
+   ones before it are false, as in the Wolfram Language. tests: values of type
+   Boolean, or Default for the last branch; branches: lists of lines *)
+ifChain[{}, {}, default_List] := default;
+ifChain[{Default, ___}, {b_, ___}, _] := b;
+ifChain[{c_, cs___}, {b_, bs___}, default_List] := With[{rest = ifChain[{cs}, {bs}, default]},
+   Join[c["Pre"], {"if " <> c["Code"] <> " {"}, indent[b],
+    If[rest === {}, {"}"}, Join[{"} else {"}, indent[rest], {"}"}]]]];
+
+(* Which[test1, value1, test2, value2, ...]; a last test True is the else *)
+whichParts[hs_List, h_, env_] := Module[{pairs},
+  If[hs === {} || OddQ[Length[hs]], gcFail[holdForm[h], "Which[test1, value1, test2, value2, ...]"]];
+  pairs = Partition[hs, 2];
+  {If[#[[1]] === Hold[True], Default, With[{c = val[#[[1]], env]}, requireBoolean[{c}, h]; c]] & /@ pairs,
+   pairs[[All, 2]]}];
+
+whichValue[hs_List, h_, env_] := Module[{tests, vals0, t, r},
+  {tests, vals0} = whichParts[hs, h, env];
+  vals0 = val[#, env] & /@ vals0;
+  t = branchType[vals0, "Which", h];
+  If[t === "Null", gcFail[holdForm[h], "Which used as a value has no value"]];
+  If[t === "Return",
+   res[ifChain[tests, #["Pre"] & /@ vals0, {"panic(\"Which: no test is True\")"}], "", "Return"],
+   r = newName["r"];
+   res[Join[{"var " <> r <> " " <> goType[t]},
+     ifChain[tests, assignBranch[#, r, t, h] & /@ vals0,
+      {"panic(\"Which: no test is True\")"}]], r, t]]];
+
+whichStmt[hs_List, h_, env_] := Module[{tests, bodies},
+  {tests, bodies} = whichParts[hs, h, env];
+  ifChain[tests, stmt[#, env] & /@ bodies, {}]];
+
+(* Switch[expr, form1, value1, ...]: forms are literal numbers or Booleans,
+   alternatives of them (1 | 2), or _ for any other value. It becomes a chain
+   of if, not a Go switch, so that Break inside it still leaves the loop. *)
+switchForm[Hold[Verbatim[_]], _, _, _] := Default;
+switchForm[Hold[gcAlts_Alternatives], x_, h_, env_] := With[{cs = switchForm[#, x, h, env] & /@ List @@ (Hold /@ Unevaluated[gcAlts])},
+   If[MemberQ[cs, Default], gcFail[holdForm[h], "_ inside alternatives of Switch: use _ alone, as the last form"]];
+   res[{}, "(" <> StringRiffle[#["Code"] & /@ cs, " || "] <> ")", "Boolean"]];
+switchForm[Hold[gcF_Integer], x_, h_, _] := (
+   If[x["Type"] =!= "Integer", gcFail[holdForm[h], "the form " <> ToString[gcF] <> " of Switch never matches a " <> x["Type"]]];
+   res[{}, x["Code"] <> " == " <> ToString[gcF], "Boolean"]);
+switchForm[Hold[gcF_Real], x_, h_, _] := (
+   If[x["Type"] =!= "Real", gcFail[holdForm[h], "the form " <> ToString[gcF] <> " of Switch never matches a " <> x["Type"]]];
+   res[{}, x["Code"] <> " == " <> realLiteral[gcF], "Boolean"]);
+switchForm[Hold[True], x_, h_, _] := (
+   If[x["Type"] =!= "Boolean", gcFail[holdForm[h], "the form True of Switch never matches a " <> x["Type"]]];
+   res[{}, x["Code"], "Boolean"]);
+switchForm[Hold[False], x_, h_, _] := (
+   If[x["Type"] =!= "Boolean", gcFail[holdForm[h], "the form False of Switch never matches a " <> x["Type"]]];
+   res[{}, "!" <> x["Code"], "Boolean"]);
+switchForm[f_, _, _, _] := gcFail[holdForm[f], "Switch supports literal numbers and Booleans, alternatives of them, and _"];
+
+switchParts[hs_List, h_, env_] := Module[{x, pairs, tests},
+  If[Length[hs] < 3 || EvenQ[Length[hs]], gcFail[holdForm[h], "Switch[expr, form1, value1, form2, value2, ...]"]];
+  x = val[First[hs], env];
+  If[! MemberQ[{"Integer", "Real", "Boolean"}, x["Type"]], gcFail[holdForm[h], "Switch on a number or a Boolean"]];
+  (* the expression is computed once *)
+  If[! identifierQ[x["Code"]],
+   With[{tmp = newName["sw"]},
+    x = res[Append[x["Pre"], "var " <> tmp <> " " <> goType[x["Type"]] <> " = " <> x["Code"]], tmp, x["Type"]]]];
+  pairs = Partition[Rest[hs], 2];
+  tests = switchForm[#[[1]], x, h, env] & /@ pairs;
+  {x["Pre"], tests, pairs[[All, 2]]}];
+
+switchValue[hs_List, h_, env_] := Module[{pre, tests, vals0, t, r},
+  {pre, tests, vals0} = switchParts[hs, h, env];
+  vals0 = val[#, env] & /@ vals0;
+  t = branchType[vals0, "Switch", h];
+  If[t === "Null", gcFail[holdForm[h], "Switch used as a value has no value"]];
+  If[t === "Return",
+   res[Join[pre, ifChain[tests, #["Pre"] & /@ vals0, {"panic(\"Switch: no form matches\")"}]], "", "Return"],
+   r = newName["r"];
+   res[Join[pre, {"var " <> r <> " " <> goType[t]},
+     ifChain[tests, assignBranch[#, r, t, h] & /@ vals0,
+      {"panic(\"Switch: no form matches\")"}]], r, t]]];
+
+switchStmt[hs_List, h_, env_] := Module[{pre, tests, bodies},
+  {pre, tests, bodies} = switchParts[hs, h, env];
+  Join[pre, ifChain[tests, stmt[#, env] & /@ bodies, {}]]];
+
+(* ---------------------------------------------------------------------- *)
 (* statements: stmt[Hold[expr], env] -> list of Go lines; the value is dropped *)
 
 stmt[h : Hold[f_Symbol[___]], env_] /; Context[Unevaluated[f]] === "System`" :=
@@ -685,6 +814,9 @@ stmtCall[name_String, h_, env_] := Module[{hs = heldArgs[h]},
     requireNumeric[{v}, h];
     {v["Code"] <> If[StringContainsQ[name, "Increment"], "++", "--"]}],
    "If", ifStmt[hs, h, env],
+   "Which", whichStmt[hs, h, env],
+   "Switch", switchStmt[hs, h, env],
+   "Return", returnValue[hs, h, env]["Pre"],
    "Do", doStmt[hs, h, env],
    "While", whileStmt[hs, h, env],
    "For", forStmt[hs, h, env],
@@ -767,7 +899,7 @@ doLoops[body_, {spec_, rest___}, h_, env_] := Module[{it, vs, t, go, inner, endv
   Join[{"{"}, indent[Join[pre,
      {"for " <> go <> " := " <> goType[t] <> "(" <> convert[vs[[1]], t, h] <> "); " <>
        go <> cmp <> endv <> "; " <> inc <> " {"},
-     indent[Prepend[doLoops[body, {rest}, h, inner], $gcCheck]],
+     indent[Prepend[With[{b = doLoops[body, {rest}, h, inner]}, noReturn[b, "Do", h]; b], $gcCheck]],
      {"}"}]], {"}"}]];
 
 (* Table[expr, {i, n}] and Table[expr, {i, n}, {j, m}]: a vector or a matrix.
@@ -792,6 +924,8 @@ tableLoop[body_, {spec_, rest___}, h_, env_, parallel_] := Module[
   inner = If[parallel, readOnly[env], env];
   If[it[[1]] =!= None, inner = Append[inner, heldSymbolKey[it[[1]]] -> <|"Go" -> go, "Type" -> t|>]];
   elem = If[{rest} === {}, val[body, inner], tableLoop[body, {rest}, h, inner, False]];
+  noReturn[elem["Pre"], If[parallel, "ParallelTable", "Table"], h];
+  If[elem["Type"] === "Return", gcFail[holdForm[h], "Return inside Table is not supported"]];
   rt = listOf[elem["Type"]];
   If[! StringQ[rt], gcFail[holdForm[h], "a Table of values of type " <> elem["Type"] <> " is not supported"]];
   r = newName["table"];
@@ -835,6 +969,7 @@ whileStmt[hs_List, h_, env_] := Module[{c, body},
   c = val[hs[[1]], env];
   requireBoolean[{c}, h];
   body = If[Length[hs] == 2, stmt[hs[[2]], env], {}];
+  noReturn[Join[c["Pre"], body], "While", h];
   If[c["Pre"] === {},
    Join[{"for " <> c["Code"] <> " {"}, indent[Prepend[body, $gcCheck]], {"}"}],
    (* the test needs statements: run them at every iteration *)
@@ -847,6 +982,7 @@ forStmt[hs_List, h_, env_] := Module[{start, c, incr, body},
   requireBoolean[{c}, h];
   incr = stmt[hs[[3]], env];
   body = If[Length[hs] == 4, stmt[hs[[4]], env], {}];
+  noReturn[body, "For", h];
   If[c["Pre"] =!= {} || Length[incr] != 1,
    gcFail[holdForm[h], "For needs a simple test and a single increment: use While"]];
   Join[{"{"}, indent[Join[start,

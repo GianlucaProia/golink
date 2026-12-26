@@ -244,7 +244,7 @@ check["GoLinkStop[All] with no links gives {}", GoLinkStop[All] === {}];
 
 (* GoCompile: typed Wolfram Language functions translated into Go source.
    The source is checked with gofmt -e (Go syntax) when Go is installed. *)
-gocompileTests[] := Module[{sum, escape, ints, logic, names, rnd, prnd, lists, mats, pows, srcs, file, r, bad},
+gocompileTests[] := Module[{sum, escape, ints, logic, names, rnd, prnd, lists, mats, pows, wh, wh2, sw, ret, srcs, file, r, bad},
   log["\n===== GoCompile ====="];
   sum = GoCompileSource[{{x, _Real}, {n, _Integer}},
      Module[{s = 0.}, Do[s += Sin[x i], {i, n}]; s]];
@@ -338,7 +338,24 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, rnd, prnd, lists, m
   check["GoCompileSource: powers of vectors elementwise",
    StringQ[pows] && AllTrue[{"gc.Vmul(v, v)", "gc.VpowS(v, 0.5)", "gc.SpowV(2.0, v)", "gc.Vpow(v, w)",
       "gc.Vrecip(v)", "gc.Vmap(math.Exp, v)", "gc.Vmap(math.Abs, v)"}, StringContainsQ[pows, #] &]];
-  srcs = Select[{sum, escape, ints, logic, names, rnd, prnd, lists, mats, pows}, StringQ];
+  wh = GoCompileSource[{{x, _Real}}, Which[x < 0, -1, x < 1, 0, True, 1]];
+  wh2 = GoCompileSource[{{x, _Real}}, Which[x < 0, -1., x > 0, 1.]];
+  check["GoCompileSource: Which as a chain of if, a panic when no test is True and there is no True branch",
+   StringQ[wh] && StringQ[wh2] && StringCount[wh, "if "] == 2 && StringFreeQ[wh, "panic"] &&
+    StringContainsQ[wh2, "panic(\"Which: no test is True\")"]];
+  sw = GoCompileSource[{{n, _Integer}}, Switch[Mod[n, 3], 0, 10, 1 | 2, 20, _, 30]];
+  check["GoCompileSource: Switch computes its expression once, alternatives with ||",
+   StringQ[sw] && StringContainsQ[sw, "var sw int64 = gc.ModInt(n, 3)"] && StringContainsQ[sw, "(sw == 1 || sw == 2)"] &&
+    StringFreeQ[sw, "switch"]];
+  ret = GoCompileSource[{{x, _Real}}, Module[{y = x}, If[y < 0, Return[0]]; Sqrt[y]]];
+  check["GoCompileSource: Return converted to the type of the result",
+   StringQ[ret] && StringContainsQ[ret, "return 0.0"] && StringContainsQ[ret, "(x float64) float64 {"]];
+  check["GoCompileSource: what Which, Switch and Return cannot be",
+   Quiet[GoCompileSource[{{n, _Integer}}, Module[{s = 0}, Do[If[k > 3, Return[s]]; s += k, {k, n}]; s]]] === $Failed &&
+    Quiet[GoCompileSource[{{x, _Real}}, Switch[x, 1, 2., _, 3.]]] === $Failed &&
+    Quiet[GoCompileSource[{{x, _Real}}, (If[x < 0, Return[True]]; x)]] === $Failed &&
+    Quiet[GoCompileSource[{{x, _Real}}, Which[x < 0]]] === $Failed];
+  srcs = Select[{sum, escape, ints, logic, names, rnd, prnd, lists, mats, pows, wh, wh2, sw, ret}, StringQ];
   file = FileNameJoin[{$TemporaryDirectory, "golink_gocompile_test.go"}];
   bad = {};
   Do[
@@ -349,7 +366,7 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, rnd, prnd, lists, m
    {src, srcs}];
   Quiet[DeleteFile[file]];
   If[AssociationQ[r],
-   check["the generated sources are valid Go (gofmt -e)", Length[srcs] == 10 && bad === {}];
+   check["the generated sources are valid Go (gofmt -e)", Length[srcs] == 14 && bad === {}];
    Scan[log["      " <> #[[2]] <> "\n" <> #[[1]]] &, bad],
    log["SKIP  the generated sources are valid Go: gofmt not found"]]];
 
@@ -358,7 +375,8 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, rnd, prnd, lists, m
 gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, wlModq,
    vec, wlVec, lin, wlLin, parts, wlParts, copies, sinv, pick, mand, wlMand, g1, g2, a1, a2, cache,
    long, plong, tm, xr, st, stopped, mcpi, ppi, draws, seeded, pseeded, d,
-   stats, seqs, diffs, ranges, rrange, mtotal, vs, done, matf, vecf, intm, deriv, mlist, plist},
+   stats, seqs, diffs, ranges, rrange, mtotal, vs, done, matf, vecf, intm, deriv, mlist, plist,
+   sgn, fizz, first, nowhich, upto3},
   (* the programs of a test are stopped when it is over: few links stay open at
      once, which Wolfram Language 15.0 on Windows handles badly *)
   done[gs___] := Scan[If[Head[#] === GoCompiledFunction && MemberQ[GoLinks[], #["Link"]], GoLinkStop[#]] &, {gs}];
@@ -561,6 +579,27 @@ gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, w
    check["GoCompile: matrices of different shapes give a Failure", FailureQ[matf[{{1., 2.}}, {{1.}}]]],
    check["GoCompile: functions on matrices", False]];
   done[matf, vecf, intm, deriv];
+
+  (* Which, Switch and Return, against the Wolfram Language *)
+  sgn = GoCompile[{{x, _Real}}, Which[x < 0, -1, x == 0, 0, True, 1], "Name" -> "WhichSign"];
+  fizz = GoCompile[{{n, _Integer}}, Table[Switch[Mod[k, 15], 0, 3, 3 | 6 | 9 | 12, 1, 5 | 10, 2, _, 0], {k, n}],
+    "Name" -> "SwitchFizz"];
+  first = GoCompile[{{v, _Real, 1}},
+    Module[{i = 1}, While[i <= Length[v] && v[[i]] <= 0, i++]; If[i > Length[v], Return[-1]]; i], "Name" -> "FirstPositive"];
+  nowhich = GoCompile[{{x, _Real}}, Which[x < 0, -1., x > 0, 1.], "Name" -> "WhichNoTrue"];
+  upto3 = GoCompile[{{n, _Integer}}, Module[{s = 0}, Do[Switch[Mod[k, 4], 3, Break[], _, s += k], {k, n}]; s],
+    "Name" -> "SwitchBreak"];
+  If[AllTrue[{sgn, fizz, first, nowhich, upto3}, Head[#] === GoCompiledFunction &],
+   check["GoCompile: Which as in the Wolfram Language", (sgn /@ {-2.5, 0., 0.1, 7.}) === {-1, 0, 1, 1}];
+   check["GoCompile: Switch with alternatives and _ as in the Wolfram Language",
+    fizz[45] === Table[Switch[Mod[k, 15], 0, 3, 3 | 6 | 9 | 12, 1, 5 | 10, 2, _, 0], {k, 45}]];
+   check["GoCompile: Return leaves the function early",
+    first[{-1., 0., 2., 3.}] === 3 && first[{-1., -2.}] === -1 && first[{}] === -1];
+   check["GoCompile: Which with no True test gives a Failure", nowhich[2.] === 1. && FailureQ[nowhich[0.]]];
+   check["GoCompile: Break inside Switch leaves the loop, as in the Wolfram Language",
+    upto3[10] === Module[{s = 0}, Do[Switch[Mod[k, 4], 3, Break[], _, s += k], {k, 10}]; s]],
+   check["GoCompile: functions with Which, Switch and Return", False]];
+  done[sgn, fizz, first, nowhich, upto3];
 
   check["GoCompile without Go fails with a message",
    Quiet[GoCompile[{{x, _Real}}, x + 1, "GoExecutable" -> "no-such-go", "Rebuild" -> True]] === $Failed];

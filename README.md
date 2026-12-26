@@ -300,7 +300,9 @@ matrices, also `a / b` and `v^w`), comparisons, `And`,
 `Min`, `Max`, `Floor`, `Round`, `Boole`; `Part` (from 1, negative from the
 end), `Length`, `Total`, `Dot`, `ConstantArray`, `Table`; `Module` (every
 variable with an initial value, which gives its type), `If`, `Do`, `While`,
-`For` and assignments, also to parts (`v[[i]] = x`); on vectors `Max`, `Min`,
+`For` and assignments, also to parts (`v[[i]] = x`); `Which`, `Switch`
+(forms: literal numbers or Booleans, alternatives of them, `_`) and `Return`
+(not inside loops); on vectors `Max`, `Min`,
 `Mean`, `Variance`, `StandardDeviation`, `Norm`, `Accumulate`, `Differences`,
 `Reverse`, `Sort`, and `Range`, `Total` of a matrix, `Transpose`,
 `Dimensions`, `IdentityMatrix`; random numbers
