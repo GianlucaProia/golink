@@ -259,9 +259,12 @@ valCall[name_String, h_, env_] := Module[{hs = heldArgs[h], vs, n},
       res[pres[{x, y}], "math.Atan2(" <> toReal[y] <> ", " <> toReal[x] <> ")", "Real"]],
     _, gcFail[holdForm[h], "ArcTan needs one or two arguments"]],
    "Abs", one[hs, h, env, Function[v,
-     requireNumeric[{v}, h];
-     If[v["Type"] === "Integer", res[v["Pre"], "gc.AbsInt(" <> v["Code"] <> ")", "Integer"],
-      res[v["Pre"], "math.Abs(" <> v["Code"] <> ")", "Real"]]]],
+     Which[
+      arrayQ[v["Type"]],
+      res[v["Pre"], If[rankOf[v["Type"]] == 1, "gc.Vmap(", "gc.Mmap("] <>
+        If[MemberQ[{"IntegerVector", "IntegerMatrix"}, v["Type"]], "gc.AbsInt, ", "math.Abs, "] <> v["Code"] <> ")", v["Type"]],
+      v["Type"] === "Integer", res[v["Pre"], "gc.AbsInt(" <> v["Code"] <> ")", "Integer"],
+      True, requireNumeric[{v}, h]; res[v["Pre"], "math.Abs(" <> v["Code"] <> ")", "Real"]]]],
    "Floor" | "Ceiling" | "Round", one[hs, h, env, Function[v,
      If[v["Type"] === "Integer", v,
       requireNumeric[{v}, h];
@@ -327,6 +330,15 @@ valCall[name_String, h_, env_] := Module[{hs = heldArgs[h], vs, n},
      If[rankOf[v["Type"]] != 1, gcFail[holdForm[h], name <> " of a vector"]];
      res[v["Pre"], "gc." <> name <> "(" <> v["Code"] <> ")", v["Type"]]]],
    "Range", rangeValue[hs, h, env],
+   "Transpose", one[hs, h, env, Function[v,
+     If[rankOf[v["Type"]] != 2, gcFail[holdForm[h], "Transpose of a matrix"]];
+     res[v["Pre"], "gc.Transpose(" <> v["Code"] <> ")", v["Type"]]]],
+   "Dimensions", one[hs, h, env, Function[v,
+     If[! arrayQ[v["Type"]], gcFail[holdForm[h], "Dimensions of a vector or of a matrix"]];
+     res[v["Pre"], If[rankOf[v["Type"]] == 1, "gc.DimsV(", "gc.DimsM("] <> v["Code"] <> ")", "IntegerVector"]]],
+   "IdentityMatrix", one[hs, h, env, Function[v,
+     If[v["Type"] =!= "Integer", gcFail[holdForm[h], "IdentityMatrix[n] with an integer n"]];
+     res[v["Pre"], "gc.Identity(" <> v["Code"] <> ")", "IntegerMatrix"]]],
    "Dot", dotValue[hs, h, env],
    "ConstantArray", constantArrayValue[hs, h, env],
    "Table", tableValue[hs, h, env, False],
@@ -352,23 +364,26 @@ rangeValue[hs_List, h_, env_] := Module[{vs = vals[hs, env], unit = res[{}, "1",
 (* a + b + ...: elementwise with vectors *)
 plusValue[vs_List, h_] := If[NoneTrue[vs, arrayQ[#["Type"]] &],
    arith[" + ", vs, h],
-   arrayArith["gc.Vadd", "gc.VaddS", vs, h]];
+   arrayArith["add", vs, h]];
 
-(* Plus or Times with vectors: the vectors elementwise, the numbers
-   combined first and applied to every element *)
-arrayArith[vv_String, sv_String, vs_List, h_] := Module[{arrs, scals, real, at, st, code, s},
+(* Plus or Times with vectors or matrices: the lists elementwise (all of the
+   same rank), the numbers combined first and applied to every element *)
+arrayArith[op_String, vs_List, h_] := Module[{arrs, scals, ranks, real, at, st, vv, sv, code, sc},
   arrs = Select[vs, arrayQ[#["Type"]] &];
   scals = Select[vs, ! arrayQ[#["Type"]] &];
   requireNumeric[scals, h];
-  If[! AllTrue[arrs, rankOf[#["Type"]] == 1 &],
-   gcFail[holdForm[h], "arithmetic on matrices is not supported yet"]];
-  real = AnyTrue[vs, MemberQ[{"Real", "RealVector"}, #["Type"]] &];
-  at = If[real, "RealVector", "IntegerVector"];
+  ranks = Union[rankOf[#["Type"]] & /@ arrs];
+  If[Length[ranks] > 1, gcFail[holdForm[h], "a matrix and a vector in the same Plus or Times are not supported"]];
+  real = AnyTrue[vs, MemberQ[{"Real", "RealVector", "RealMatrix"}, #["Type"]] &];
   st = If[real, "Real", "Integer"];
+  at = If[ranks === {1}, listOf[st], listOf[listOf[st]]];
+  (* gc.Vadd, gc.VaddS, gc.Vmul, gc.VmulS, and gc.Madd... for matrices *)
+  vv = If[ranks === {1}, "gc.V", "gc.M"] <> op;
+  sv = vv <> "S";
   code = Fold[vv <> "(" <> #1 <> ", " <> convert[#2, at, h] <> ")" &, convert[First[arrs], at, h], Rest[arrs]];
   If[scals =!= {},
-   s = If[vv === "gc.Vadd", arith[" + ", scals, h], arith[" * ", scals, h]];
-   code = sv <> "(" <> goType[st] <> "(" <> convert[s, st, h] <> "), " <> code <> ")"];
+   sc = If[op === "add", arith[" + ", scals, h], arith[" * ", scals, h]];
+   code = sv <> "(" <> goType[st] <> "(" <> convert[sc, st, h] <> "), " <> code <> ")"];
   res[pres[vs], code, at]];
 
 (* {a, b, ...}: a vector of numbers or a matrix of vectors *)
@@ -449,9 +464,9 @@ one[hs_List, h_, env_, f_] := If[Length[hs] == 1, f[val[First[hs], env]],
 
 math1[name_String, hs_List, h_, env_] := one[hs, h, env, Function[v,
    With[{f = "math." <> (name /. {"ArcSin" -> "Asin", "ArcCos" -> "Acos", "ArcTan" -> "Atan"})},
-    If[rankOf[v["Type"]] == 1,
+    If[arrayQ[v["Type"]],
      (* listable: the function on every element *)
-     res[v["Pre"], "gc.Vmap(" <> f <> ", " <> convert[v, "RealVector", h] <> ")", "RealVector"],
+     listable[f, v, h],
      requireNumeric[{v}, h];
      res[v["Pre"], f <> "(" <> toReal[v] <> ")", "Real"]]]]];
 
@@ -465,12 +480,14 @@ times[hs_List, h_, env_] := Module[{num = {}, den = {}, neg = False, vn, vd, t, 
   vn = vals[num, env];
   vd = vals[den, env];
   If[AnyTrue[Join[vn, vd], arrayQ[#["Type"]] &],
-   If[AnyTrue[vd, arrayQ[#["Type"]] &], gcFail[holdForm[h], "division by a list is not supported"]];
-   Return[With[{a = arrayArith["gc.Vmul", "gc.VmulS",
-        Join[vn,
-         If[neg, {res[{}, "(-1)", "Integer"]}, {}],
-         If[vd === {}, {}, {res[{}, "1.0 / (" <> StringRiffle[toReal /@ vd, " * "] <> ")", "Real"]}]], h]},
-     res[Join[pres[vd], a["Pre"]], a["Code"], a["Type"]]]]];
+   (* with lists: a / b is a times the reciprocals of b, elementwise *)
+   Return[With[{da = Select[vd, arrayQ[#["Type"]] &], ds = Select[vd, ! arrayQ[#["Type"]] &]},
+     With[{a = arrayArith["mul",
+         Join[vn,
+          recipValue[#, h] & /@ da,
+          If[neg, {res[{}, "(-1)", "Integer"]}, {}],
+          If[ds === {}, {}, {res[{}, "1.0 / (" <> StringRiffle[toReal /@ ds, " * "] <> ")", "Real"]}]], h]},
+      res[Join[pres[vd], a["Pre"]], a["Code"], a["Type"]]]]]];
   requireNumeric[Join[vn, vd], h];
   Which[
    vd === {} && vn === {}, {t, code} = {"Integer", "1"},
@@ -484,9 +501,13 @@ times[hs_List, h_, env_] := Module[{num = {}, den = {}, neg = False, vn, vd, t, 
    for integers, math.Pow otherwise *)
 power[{hb_, he_}, h_, env_] := Module[{b, e},
   If[hb === Hold[E],
-   e = val[he, env]; requireNumeric[{e}, h];
+   e = val[he, env];
+   If[arrayQ[e["Type"]], Return[listable["math.Exp", e, h]]];
+   requireNumeric[{e}, h];
    Return[res[e["Pre"], "math.Exp(" <> toReal[e] <> ")", "Real"]]];
   b = once[val[hb, env]];
+  If[arrayQ[b["Type"]] || ! MatchQ[he, Hold[_Integer]] && arrayQ[(e = val[he, env])["Type"]],
+   Return[arrayPower[b, he, h, env]]];
   requireNumeric[{b}, h];
   Which[
    he === Hold[2], res[b["Pre"], "(" <> b["Code"] <> " * " <> b["Code"] <> ")", b["Type"]],
@@ -496,6 +517,42 @@ power[{hb_, he_}, h_, env_] := Module[{b, e},
    res[b["Pre"], "gc.Ipow(" <> b["Code"] <> ", " <> ToString[First[he]] <> ")", "Integer"],
    True, e = val[he, env]; requireNumeric[{e}, h];
    res[Join[b["Pre"], e["Pre"]], "math.Pow(" <> toReal[b] <> ", " <> toReal[e] <> ")", "Real"]]];
+
+(* the reciprocals of a list, for a / b *)
+recipValue[v_, h_] := If[rankOf[v["Type"]] == 1,
+   res[v["Pre"], "gc.Vrecip(" <> convert[v, "RealVector", h] <> ")", "RealVector"],
+   res[v["Pre"], "gc.Mrecip(" <> convert[v, "RealMatrix", h] <> ")", "RealMatrix"]];
+
+(* a real function on every element of a vector or matrix *)
+listable[f_String, v_, h_] := If[rankOf[v["Type"]] == 1,
+   res[v["Pre"], "gc.Vmap(" <> f <> ", " <> convert[v, "RealVector", h] <> ")", "RealVector"],
+   res[v["Pre"], "gc.Mmap(" <> f <> ", " <> convert[v, "RealMatrix", h] <> ")", "RealMatrix"]];
+
+(* a list computed once in a variable when its code is used twice *)
+bound[v_] := If[identifierQ[v["Code"]], v,
+   With[{tmp = newName["list"]},
+    res[Append[v["Pre"], "var " <> tmp <> " " <> goType[v["Type"]] <> " = " <> v["Code"]], tmp, v["Type"]]]];
+
+(* powers with lists, elementwise: v^k, s^v, v^w *)
+arrayPower[b0_, he_, h_, env_] := Module[{b = b0, e, vm, real},
+  e = val[he, env];
+  vm = If[rankOf[If[arrayQ[b["Type"]], b, e]["Type"]] == 1, "V", "M"];
+  real = If[vm === "V", "RealVector", "RealMatrix"];
+  Which[
+   arrayQ[b["Type"]] && ! arrayQ[e["Type"]],
+   requireNumeric[{e}, h];
+   Which[
+    he === Hold[-1], recipValue[b, h],
+    he === Hold[2], b = bound[b]; res[b["Pre"], "gc." <> vm <> "mul(" <> b["Code"] <> ", " <> b["Code"] <> ")", b["Type"]],
+    MatchQ[he, Hold[_Integer?NonNegative]] && MemberQ[{"IntegerVector", "IntegerMatrix"}, b["Type"]],
+    res[b["Pre"], "gc." <> vm <> "ipowS(" <> b["Code"] <> ", " <> ToString[First[he]] <> ")", b["Type"]],
+    True, res[Join[b["Pre"], e["Pre"]], "gc." <> vm <> "powS(" <> convert[b, real, h] <> ", " <> toReal[e] <> ")", real]],
+   ! arrayQ[b["Type"]],
+   requireNumeric[{b}, h];
+   res[Join[b["Pre"], e["Pre"]], "gc.Spow" <> vm <> "(" <> toReal[b] <> ", " <> convert[e, real, h] <> ")", real],
+   rankOf[b["Type"]] == rankOf[e["Type"]],
+   res[Join[b["Pre"], e["Pre"]], "gc." <> vm <> "pow(" <> convert[b, real, h] <> ", " <> convert[e, real, h] <> ")", real],
+   True, gcFail[holdForm[h], "Power of a matrix and a vector"]]];
 
 (* a < b < c is a < b && b < c *)
 compare[name_String, hs_List, h_, env_] := Module[{vs = once /@ vals[hs, env], op, pairs},

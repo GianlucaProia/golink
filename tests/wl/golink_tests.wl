@@ -244,7 +244,7 @@ check["GoLinkStop[All] with no links gives {}", GoLinkStop[All] === {}];
 
 (* GoCompile: typed Wolfram Language functions translated into Go source.
    The source is checked with gofmt -e (Go syntax) when Go is installed. *)
-gocompileTests[] := Module[{sum, escape, ints, logic, names, rnd, prnd, lists, srcs, file, r, bad},
+gocompileTests[] := Module[{sum, escape, ints, logic, names, rnd, prnd, lists, mats, pows, srcs, file, r, bad},
   log["\n===== GoCompile ====="];
   sum = GoCompileSource[{{x, _Real}, {n, _Integer}},
      Module[{s = 0.}, Do[s += Sin[x i], {i, n}]; s]];
@@ -287,10 +287,10 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, rnd, prnd, lists, s
     Quiet[GoCompileSource[{{x, _Real}}, Module[{y}, y = x; y]]] === $Failed &&
     Quiet[GoCompileSource[{{x, _Real}}, Module[{k = 0}, k = x; k]]] === $Failed &&
     Quiet[GoCompileSource[{{x, _Real}}, Do[x, {3}]]] === $Failed];
-  check["GoCompileSource: ParallelTable cannot change a variable outside it; matrices only where supported",
+  check["GoCompileSource: ParallelTable cannot change a variable outside it; no matrix plus vector, no rank 3",
    Quiet[GoCompileSource[{{n, _Integer}}, Module[{s = 0}, Total[ParallelTable[s += k; k, {k, n}]]]]] === $Failed &&
     StringQ[GoCompileSource[{{n, _Integer}}, Total[ParallelTable[Module[{s = 0}, s += k; s], {k, n}]]]] &&
-    Quiet[GoCompileSource[{{m, _Real, 2}}, m + 1]] === $Failed &&
+    Quiet[GoCompileSource[{{m, _Real, 2}, {v, _Real, 1}}, m + v]] === $Failed &&
     Quiet[GoCompileSource[{{a, _Real, 3}}, 1]] === $Failed];
   (* a Do loop declares its variable: it was lost once, see iterSpec *)
   check["GoCompile: the variable of a Do loop is declared",
@@ -330,7 +330,15 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, rnd, prnd, lists, s
    Quiet[GoCompileSource[{{m, _Real, 2}}, Mean[m]]] === $Failed &&
     Quiet[GoCompileSource[{{x, _Real}}, Accumulate[x]]] === $Failed &&
     Quiet[GoCompileSource[{{n, _Integer}}, Range[1, 2, 3, 4]]] === $Failed];
-  srcs = Select[{sum, escape, ints, logic, names, rnd, prnd, lists}, StringQ];
+  mats = GoCompileSource[{{m, _Real, 2}, {p, _Integer, 2}}, Transpose[2 m + 1] + p/m + Sin[m] + Dimensions[p][[1]]];
+  check["GoCompileSource: arithmetic and functions on matrices, Transpose, Dimensions",
+   StringQ[mats] && AllTrue[{"gc.Transpose(", "gc.MmulS(", "gc.MaddS(", "gc.Mrecip(m)", "gc.ToRealM(p)",
+      "gc.Mmap(math.Sin, m)", "gc.DimsM(p)"}, StringContainsQ[mats, #] &]];
+  pows = GoCompileSource[{{v, _Real, 1}, {w, _Real, 1}}, v^2 + v^0.5 + 2^v + v^w + 1/v + E^v + Abs[v]];
+  check["GoCompileSource: powers of vectors elementwise",
+   StringQ[pows] && AllTrue[{"gc.Vmul(v, v)", "gc.VpowS(v, 0.5)", "gc.SpowV(2.0, v)", "gc.Vpow(v, w)",
+      "gc.Vrecip(v)", "gc.Vmap(math.Exp, v)", "gc.Vmap(math.Abs, v)"}, StringContainsQ[pows, #] &]];
+  srcs = Select[{sum, escape, ints, logic, names, rnd, prnd, lists, mats, pows}, StringQ];
   file = FileNameJoin[{$TemporaryDirectory, "golink_gocompile_test.go"}];
   bad = {};
   Do[
@@ -341,7 +349,7 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, rnd, prnd, lists, s
    {src, srcs}];
   Quiet[DeleteFile[file]];
   If[AssociationQ[r],
-   check["the generated sources are valid Go (gofmt -e)", Length[srcs] == 8 && bad === {}];
+   check["the generated sources are valid Go (gofmt -e)", Length[srcs] == 10 && bad === {}];
    Scan[log["      " <> #[[2]] <> "\n" <> #[[1]]] &, bad],
    log["SKIP  the generated sources are valid Go: gofmt not found"]]];
 
@@ -350,7 +358,7 @@ gocompileTests[] := Module[{sum, escape, ints, logic, names, rnd, prnd, lists, s
 gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, wlModq,
    vec, wlVec, lin, wlLin, parts, wlParts, copies, sinv, pick, mand, wlMand, g1, g2, a1, a2, cache,
    long, plong, tm, xr, st, stopped, mcpi, ppi, draws, seeded, pseeded, d,
-   stats, seqs, diffs, ranges, rrange, mtotal, vs, done},
+   stats, seqs, diffs, ranges, rrange, mtotal, vs, done, matf, vecf, intm, deriv, mlist, plist},
   (* the programs of a test are stopped when it is over: few links stay open at
      once, which Wolfram Language 15.0 on Windows handles badly *)
   done[gs___] := Scan[If[Head[#] === GoCompiledFunction && MemberQ[GoLinks[], #["Link"]], GoLinkStop[#]] &, {gs}];
@@ -528,6 +536,31 @@ gocompileRunTests[] := Module[{t1, t2, f, f2, wl, pts, esc, wlEsc, same, modq, w
    check["GoCompile: Total of a matrix adds the rows", With[{m = RandomReal[1, {4, 3}]}, Max[Abs[mtotal[m] - Total[m]]] < 10.^-12]];
    check["GoCompile: Max of an empty list gives a Failure", FailureQ[stats[{}]]],
    check["GoCompile: functions with reductions on lists", False]];
+
+  (* matrices and powers elementwise, against the Wolfram Language *)
+  matf = GoCompile[{{m, _Real, 2}, {p, _Real, 2}}, Transpose[2 m - 1] + Transpose[p]^2 + Sin[m]/p + Abs[m - p],
+    "Name" -> "MatrixArith"];
+  vecf = GoCompile[{{v, _Real, 1}, {w, _Real, 1}}, v^2 + v^3 + 2^v + v^w + 1/v + E^v - Abs[v]/w + Sqrt[v],
+    "Name" -> "VectorPowers"];
+  intm = GoCompile[{{p, _Integer, 2}}, p^3 + 2 p - IdentityMatrix[Length[p]] + Transpose[p], "Name" -> "IntegerMatrix"];
+  deriv = GoCompile[{{t, _Real, 1}}, Differences[Sin[t]]/Differences[t], "Name" -> "VectorDivision"];
+  If[AllTrue[{matf, vecf, intm, deriv}, Head[#] === GoCompiledFunction &],
+   mlist = Table[RandomReal[{0.5, 2}, {3, 3}], {10}];
+   plist = Table[RandomReal[{0.5, 2}, {3, 3}], {10}];
+   check["GoCompile: arithmetic, powers and functions on matrices as in the Wolfram Language",
+    And @@ MapThread[Max[Abs[matf[#1, #2] - (Transpose[2 #1 - 1] + Transpose[#2]^2 + Sin[#1]/#2 + Abs[#1 - #2])]] < 10.^-10 &, {mlist, plist}]];
+   check["GoCompile: powers and division of vectors as in the Wolfram Language",
+    AllTrue[Table[RandomReal[{0.5, 2}, {2, 6}], {10}],
+     With[{v = #[[1]], w = #[[2]]},
+       Max[Abs[vecf[v, w] - (v^2 + v^3 + 2^v + v^w + 1/v + E^v - Abs[v]/w + Sqrt[v])]] < 10.^-9] &]];
+   check["GoCompile: a matrix of integers stays of integers (p^3, IdentityMatrix, Transpose)",
+    AllTrue[Table[RandomInteger[{-5, 5}, {4, 4}], {10}],
+     intm[#] === #^3 + 2 # - IdentityMatrix[4] + Transpose[#] &]];
+   check["GoCompile: Differences[y]/Differences[t], a vector divided by a vector",
+    With[{ts = Range[0., 3., 0.1]}, Max[Abs[deriv[ts] - Differences[Sin[ts]]/Differences[ts]]] < 10.^-12]];
+   check["GoCompile: matrices of different shapes give a Failure", FailureQ[matf[{{1., 2.}}, {{1.}}]]],
+   check["GoCompile: functions on matrices", False]];
+  done[matf, vecf, intm, deriv];
 
   check["GoCompile without Go fails with a message",
    Quiet[GoCompile[{{x, _Real}}, x + 1, "GoExecutable" -> "no-such-go", "Rebuild" -> True]] === $Failed];

@@ -135,8 +135,8 @@ func VmulS[T Number](s T, a []T) []T {
 }
 
 // Vmap applies f to every element of a, as a listable function.
-func Vmap(f func(float64) float64, a []float64) []float64 {
-	r := make([]float64, len(a))
+func Vmap[T Number](f func(T) T, a []T) []T {
+	r := make([]T, len(a))
 	for i, x := range a {
 		r[i] = f(x)
 	}

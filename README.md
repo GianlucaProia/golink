@@ -294,14 +294,16 @@ GoLinkStop[f]
 
 The subset is the one of `Compile`: integers (`int64`), reals (`float64`)
 and Booleans, and vectors and matrices of numbers (`{v, _Real, 1}`,
-`{m, _Integer, 2}`); arithmetic (elementwise on vectors), comparisons, `And`,
-`Or`, `Not`; elementary functions (listable on vectors); `Mod`, `Quotient`,
+`{m, _Integer, 2}`); arithmetic and powers (elementwise on vectors and
+matrices, also `a / b` and `v^w`), comparisons, `And`,
+`Or`, `Not`; elementary functions and `Abs` (listable on vectors and matrices); `Mod`, `Quotient`,
 `Min`, `Max`, `Floor`, `Round`, `Boole`; `Part` (from 1, negative from the
 end), `Length`, `Total`, `Dot`, `ConstantArray`, `Table`; `Module` (every
 variable with an initial value, which gives its type), `If`, `Do`, `While`,
 `For` and assignments, also to parts (`v[[i]] = x`); on vectors `Max`, `Min`,
 `Mean`, `Variance`, `StandardDeviation`, `Norm`, `Accumulate`, `Differences`,
-`Reverse`, `Sort`, and `Range`, `Total` of a matrix; random numbers
+`Reverse`, `Sort`, and `Range`, `Total` of a matrix, `Transpose`,
+`Dimensions`, `IdentityMatrix`; random numbers
 (`RandomReal`, `RandomInteger`, `RandomVariate` with `NormalDistribution` and
 `UniformDistribution`, `SeedRandom`). Anything else, such as
 `Integrate`, fails with a message: no Go code is better than wrong Go code.
@@ -457,6 +459,12 @@ Found on Wolfram Engine 15.0 for Windows; GoLink works around the first two:
   results arrive more slowly than in 12.1.
 - Each call takes about 10-15 ms with either transport, against 0.3-3 ms in
   12.1.
+- Opening connections now and then crashes the kernel (0xc0000005) or blocks
+  it in `SocketConnect`, mostly with many ZMQ links open at once: the tests of
+  GoCompile, with a dozen programs open, stopped at the same point three times
+  in seven runs, and never once they stopped each program after its test.
+  Stop with `GoLinkStop` the programs you no longer need (GoCompile starts one
+  for every function), or use `"Transport" -> "TCP"`. Never seen in 12.1.
 
 ## Compared with J/Link
 

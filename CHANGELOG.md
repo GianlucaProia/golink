@@ -9,6 +9,15 @@
   `Range[0., 1., 0.1]` has 11 elements), `Accumulate`, `Differences`,
   `Reverse`, `Sort`. An empty list where the Wolfram Language gives a
   message (`Max[{}]`, `Mean[{}]`) gives a `Failure`.
+- GoCompile: arithmetic on matrices and powers of lists. `+`, `*`, `-` and
+  `/` elementwise on matrices of the same shape and with numbers, division
+  of a vector or matrix by another (`Differences[y]/Differences[t]`),
+  elementwise powers (`v^2`, `v^0.5`, `2^v`, `v^w`, `1/v`, `E^m`), `Abs`
+  and the elementary functions on matrices, `Transpose`, `Dimensions`,
+  `IdentityMatrix`. A matrix of integers stays of integers (`p^3`, `2 p`).
+- README: the crashes and blocks of Wolfram Language 15.0 with many ZMQ
+  links open at once; the tests of GoCompile stop each program after its
+  test, which avoids them.
 
 ## 0.11.0 — 2026-12-23
 
