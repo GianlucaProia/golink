@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.12.0 — unreleased
+## 0.12.0 — 2026-12-27
 
 - GoCompile: reductions and sequences on lists, as in the Wolfram Language.
   `Max` and `Min` of a vector, `Mean`, `Variance`, `StandardDeviation`
